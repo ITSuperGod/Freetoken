@@ -212,6 +212,7 @@ export interface ClaimStateEvent {
   type: 'state';
   session: ClaimSessionInfo | null;
   step?: ClaimStepEvent;
+  captured?: { platformSlug: string; label: string; keyLast4: string | null };
 }
 
 export interface ClaimStartInput {
@@ -222,6 +223,12 @@ export interface ClaimStartInput {
   /** null/undefined 表示只打开平台页面供用户手动登录/领取 */
   playbook?: ClaimPlaybook | null;
   partitionKey?: string;
+  /** 用于登录后自动保存平台密钥并支持一键导入/余额查询 */
+  platformName?: string;
+  baseUrl?: string | null;
+  protocol?: string;
+  models?: string[];
+  quota?: PlatformKeySaveInput['quota'];
 }
 
 export interface ClaimReportInput {
@@ -243,6 +250,81 @@ export interface ClaimLogEntry {
   errorCode: string | null;
   note: string | null;
   createdAt: number;
+}
+
+export type PlatformKeyStatus = 'saved' | 'valid' | 'expired' | 'error' | 'unknown';
+
+export interface PlatformQuotaInfo {
+  checkedAt: number;
+  source: 'remote' | 'local' | 'none';
+  remaining: number | null;
+  total: number | null;
+  used: number | null;
+  currency: string | null;
+  unit: string | null;
+  message: string | null;
+}
+
+export interface PlatformKeyRecord {
+  platformSlug: string;
+  platformName: string;
+  offerId: number | null;
+  providerId: string | null;
+  baseUrl: string | null;
+  protocol: string;
+  models: string[];
+  quota: { value: number | null; unit: string | null; resetPeriod: string | null } | null;
+  hasKey: boolean;
+  keyLast4: string | null;
+  status: PlatformKeyStatus;
+  statusMessage: string | null;
+  lastCheckedAt: number | null;
+  savedAt: number;
+  updatedAt: number;
+  quotaInfo: PlatformQuotaInfo | null;
+}
+
+export interface PlatformKeySaveInput {
+  platformSlug: string;
+  platformName?: string;
+  offerId?: number | null;
+  baseUrl?: string | null;
+  protocol?: string;
+  models?: string[];
+  quota?: {
+    value?: number | string | null;
+    unit?: string | null;
+    reset_period?: string | null;
+    resetPeriod?: string | null;
+    reset_tz?: string | null;
+  } | null;
+  apiKey: string;
+}
+
+export interface PlatformImportInput {
+  platformSlug: string;
+  platformName?: string;
+  offerId?: number | null;
+  baseUrl: string;
+  protocol?: string;
+  models?: string[];
+  quota?: PlatformKeySaveInput['quota'];
+  notes?: string | null;
+  apiKey?: string;
+}
+
+export interface PlatformImportResult {
+  record: PlatformKeyRecord;
+  provider: ProviderConfig;
+  created: boolean;
+  apiKeyLast4: string;
+}
+
+export interface CapturedCredential {
+  providerSlug: string | null;
+  label: string;
+  value: string;
+  url: string;
 }
 
 export interface AnalyzeInput {
@@ -328,6 +410,7 @@ export interface FreetokenAPI {
     start(input: ClaimStartInput, bounds: Rect): Promise<ClaimSessionInfo>;
     setBounds(rect: Rect): Promise<void>;
     navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void>;
+    goto(url: string): Promise<void>;
     scroll(direction: 'left' | 'right'): Promise<void>;
     continue(input?: { value?: string }): Promise<void>;
     cancel(): Promise<void>;
@@ -335,8 +418,19 @@ export interface FreetokenAPI {
     runPlaybook(input: { playbook: ClaimPlaybook; variables?: Record<string, string> }): Promise<void>;
     logs(limit?: number): Promise<ClaimLogEntry[]>;
   };
+  passkeys: {
+    list(): Promise<PlatformKeyRecord[]>;
+    get(platformSlug: string): Promise<PlatformKeyRecord | null>;
+    save(input: PlatformKeySaveInput): Promise<PlatformKeyRecord>;
+    importToProvider(input: PlatformImportInput): Promise<PlatformImportResult>;
+    check(platformSlug: string): Promise<PlatformKeyRecord>;
+    remove(platformSlug: string): Promise<void>;
+  };
   events: {
-    on(channel: 'gateway:event' | 'intel:update' | 'claim:event' | 'usage:changed', cb: (payload: unknown) => void): () => void;
+    on(
+      channel: 'gateway:event' | 'intel:update' | 'claim:event' | 'usage:changed' | 'app:open-url',
+      cb: (payload: unknown) => void,
+    ): () => void;
   };
 }
 

@@ -2,6 +2,13 @@ import { create } from 'zustand';
 
 export type PageId = 'intel' | 'providers' | 'clients' | 'routing' | 'stats' | 'claim' | 'settings';
 
+export interface ClaimGotoRequest {
+  url: string;
+  offerId?: number | null;
+  providerSlug?: string;
+  title?: string;
+}
+
 export interface ToastItem {
   id: number;
   kind: 'success' | 'error' | 'info' | 'warn';
@@ -16,6 +23,14 @@ interface UiState {
   claimFocusOfferId: number | null;
   openClaimForOffer: (offerId: number) => void;
   clearClaimFocus: () => void;
+  /** 在「登录领取」的内嵌浏览器中打开链接（站内链接一键跳转） */
+  claimGotoRequest: ClaimGotoRequest | null;
+  openUrlInClaim: (url: string, options?: Omit<ClaimGotoRequest, 'url'>) => void;
+  clearClaimGoto: () => void;
+  /** 领取页左栏收起/展开 */
+  claimSideCollapsed: boolean;
+  toggleClaimSide: () => void;
+  setClaimSideCollapsed: (collapsed: boolean) => void;
   /** 链接分析结果抽屉（分析提交后从任意页面弹出） */
   analyzeSubmissionId: number | null;
   analyzePreview: unknown | null;
@@ -35,6 +50,17 @@ export const useUiStore = create<UiState>((set) => ({
   claimFocusOfferId: null,
   openClaimForOffer: (offerId) => set({ claimFocusOfferId: offerId, page: 'claim' }),
   clearClaimFocus: () => set({ claimFocusOfferId: null }),
+  claimGotoRequest: null,
+  openUrlInClaim: (url, options) =>
+    set({
+      page: 'claim',
+      claimGotoRequest: { url, ...(options ?? {}) },
+      ...(options?.offerId != null ? { claimFocusOfferId: options.offerId } : {}),
+    }),
+  clearClaimGoto: () => set({ claimGotoRequest: null }),
+  claimSideCollapsed: false,
+  toggleClaimSide: () => set((s) => ({ claimSideCollapsed: !s.claimSideCollapsed })),
+  setClaimSideCollapsed: (collapsed) => set({ claimSideCollapsed: collapsed }),
   analyzeSubmissionId: null,
   analyzePreview: null,
   setAnalyzeSubmission: (id) => set((s) => ({ ...s, analyzeSubmissionId: id })),

@@ -6,7 +6,7 @@ import type {
   IntelUpdatePayload,
 } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
-import { toast } from '@/stores/ui';
+import { toast, useUiStore } from '@/stores/ui';
 
 /**
  * 订阅主进程事件，把变更同步到 TanStack Query 缓存。
@@ -73,6 +73,23 @@ export function useAppEvents(): void {
           if (payload.step?.status === 'error' && payload.step.message) {
             toast.error('领取步骤失败', payload.step.message);
           }
+          if (payload.captured) {
+            toast.success(
+              '已自动保存平台密钥',
+              `${payload.captured.platformSlug} · 尾号 ${payload.captured.keyLast4 ?? '????'}，可一键导入供应商并查询剩余额度`,
+            );
+            void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+          }
+        }
+      }),
+    );
+
+    offs.push(
+      api.events.on('app:open-url', (raw) => {
+        const payload = raw as { url?: unknown };
+        const url = typeof payload?.url === 'string' ? payload.url : '';
+        if (/^https?:\/\//i.test(url)) {
+          useUiStore.getState().openUrlInClaim(url);
         }
       }),
     );

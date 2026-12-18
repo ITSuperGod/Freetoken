@@ -6,6 +6,8 @@ import type {
   ClaimReportInput,
   ClaimStartInput,
   ClientId,
+  PlatformImportInput,
+  PlatformKeySaveInput,
   ProviderSaveInput,
   Rect,
   UsageRange,
@@ -15,6 +17,7 @@ import type { ClaimService } from './claim-service';
 import type { ClientConfigService } from './client-configs';
 import type { GatewayManager } from './gateway-manager';
 import type { IntelService } from './intel-service';
+import type { PasskeyService } from './passkeys';
 import type { ProviderService } from './providers';
 import type { SettingsService } from './settings';
 import type { UsageService } from './usage-service';
@@ -25,6 +28,7 @@ export interface IpcDeps {
   settings: SettingsService;
   intel: IntelService;
   providers: ProviderService;
+  passkeys: PasskeyService;
   gateway: GatewayManager;
   usage: UsageService;
   clients: ClientConfigService;
@@ -38,7 +42,7 @@ function num(v: unknown, name: string): number {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { settings, intel, providers, gateway, usage, clients, claim } = deps;
+  const { settings, intel, providers, passkeys, gateway, usage, clients, claim } = deps;
 
   const handle = (channel: string, fn: (...args: any[]) => unknown | Promise<unknown>): void => {
     ipcMain.handle(channel, async (_event, ...args) => fn(...args));
@@ -216,6 +220,10 @@ export function registerIpc(deps: IpcDeps): void {
     }
     await claim.navigate(action);
   });
+  handle(IPC.claimGoto, async (url: unknown) => {
+    if (typeof url !== 'string' || !url.trim()) throw new Error('请输入网址');
+    await claim.goto(url);
+  });
   handle(IPC.claimScroll, async (direction: unknown) => {
     if (direction !== 'left' && direction !== 'right') throw new Error('未知的滑动方向');
     await claim.scroll(direction);
@@ -250,4 +258,29 @@ export function registerIpc(deps: IpcDeps): void {
     },
   );
   handle(IPC.claimLogs, async (limit: unknown) => claim.claimLogs(Number.isFinite(Number(limit)) ? Number(limit) : 50));
+
+  // ---------- 平台密钥（登录后本地保存）、剩余额度与一键导入 ----------
+  handle(IPC.passkeysList, async () => passkeys.list());
+  handle(IPC.passkeysGet, async (platformSlug: unknown) => {
+    if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');
+    return passkeys.get(platformSlug);
+  });
+  handle(IPC.passkeysSave, async (input: PlatformKeySaveInput) => {
+    if (!input || typeof input !== 'object') throw new Error('密钥参数不正确');
+    return passkeys.save(input);
+  });
+  handle(IPC.passkeysImport, async (input: PlatformImportInput) => {
+    if (!input || typeof input !== 'object') throw new Error('导入参数不正确');
+    const result = passkeys.importToProvider(input, providers);
+    applyGatewayConfig();
+    return result;
+  });
+  handle(IPC.passkeysCheck, async (platformSlug: unknown) => {
+    if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');
+    return passkeys.check(platformSlug);
+  });
+  handle(IPC.passkeysRemove, async (platformSlug: unknown) => {
+    if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');
+    passkeys.remove(platformSlug);
+  });
 }

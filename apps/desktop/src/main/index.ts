@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BrowserWindow, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, safeStorage } from 'electron';
 import type { AppInfo } from '@shared/api';
 import { ClaimService } from './claim-service';
 import { ClientConfigService } from './client-configs';
@@ -7,6 +7,7 @@ import { AppDatabase } from './db';
 import { GatewayManager } from './gateway-manager';
 import { IntelService } from './intel-service';
 import { registerIpc } from './ipc';
+import { PasskeyService } from './passkeys';
 import { ProviderService } from './providers';
 import { SecretStore } from './secrets';
 import { SettingsService } from './settings';
@@ -54,6 +55,7 @@ async function bootstrap(): Promise<void> {
     decrypt: (cipher) => safeStorage.decryptString(cipher),
   });
   const providers = new ProviderService(db, secrets);
+  const passkeys = new PasskeyService(db, secrets);
   const usage = new UsageService(db);
 
   const appInfo: AppInfo = {
@@ -78,6 +80,23 @@ async function bootstrap(): Promise<void> {
     db,
     getWindow: () => mainWindow,
     onEvent: (event) => broadcast('claim:event', event),
+    onCredential: (input) => {
+      const record = passkeys.capture({
+        providerSlug: input.providerSlug,
+        platformName: input.platformName,
+        offerId: input.offerId,
+        baseUrl: input.baseUrl,
+        protocol: input.protocol,
+        models: input.models,
+        quota: input.quota,
+        label: input.label,
+        value: input.value,
+        url: input.url,
+      });
+      return record && record.hasKey
+        ? { platformSlug: record.platformSlug, keyLast4: record.keyLast4 }
+        : null;
+    },
   });
 
   const bundledSnapshotPath = app.isPackaged
@@ -113,6 +132,7 @@ async function bootstrap(): Promise<void> {
     settings,
     intel,
     providers,
+    passkeys,
     gateway,
     usage,
     clients,
@@ -174,15 +194,24 @@ function createWindow(claim: ClaimService): void {
   win.on('unmaximize', reapply);
   win.on('restore', reapply);
 
+  // 页面内的 target=_blank / 外链点击交给渲染进程，在「登录领取」内嵌浏览器中打开
+  const openUrlInApp = (url: string): void => {
+    if (!/^https?:\/\//i.test(url)) return;
+    try {
+      win.webContents.send('app:open-url', { url });
+    } catch {
+      // 窗口正在关闭
+    }
+  };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    openUrlInApp(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
     const current = win.webContents.getURL();
     if (url !== current) {
       event.preventDefault();
-      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+      openUrlInApp(url);
     }
   });
 

@@ -28,5 +28,6 @@ export const queryKeys = {
   clientPreview: (clientId: string, setDefault?: boolean) => ['clients', 'preview', clientId, setDefault === true] as const,
   claimSession: ['claim', 'session'] as const,
   claimLogs: ['claim', 'logs'] as const,
+  passkeys: ['passkeys'] as const,
   appInfo: ['app', 'info'] as const,
 };

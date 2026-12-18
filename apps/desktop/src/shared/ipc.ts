@@ -48,9 +48,17 @@ export const IPC = {
   claimCancel: 'claim:cancel',
   claimContinue: 'claim:continue',
   claimStop: 'claim:stop',
+  claimGoto: 'claim:goto',
   claimRunPlaybook: 'claim:run-playbook',
   claimLogs: 'claim:logs',
+
+  passkeysList: 'passkeys:list',
+  passkeysGet: 'passkeys:get',
+  passkeysSave: 'passkeys:save',
+  passkeysImport: 'passkeys:import',
+  passkeysCheck: 'passkeys:check',
+  passkeysRemove: 'passkeys:remove',
 } as const;
 
-export const EVENT_CHANNELS = ['gateway:event', 'intel:update', 'claim:event', 'usage:changed'] as const;
+export const EVENT_CHANNELS = ['gateway:event', 'intel:update', 'claim:event', 'usage:changed', 'app:open-url'] as const;
 export type EventChannel = (typeof EVENT_CHANNELS)[number];

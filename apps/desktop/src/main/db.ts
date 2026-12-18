@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS claim_logs (
   note TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS platform_keys (
+  platform_slug TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 export class AppDatabase {

@@ -74,12 +74,21 @@ const api: FreetokenAPI = {
     start: (input, bounds) => invoke(IPC.claimStart, input, bounds),
     setBounds: (rect) => invoke(IPC.claimSetBounds, rect),
     navigate: (action) => invoke(IPC.claimNavigate, action),
+    goto: (url) => invoke(IPC.claimGoto, url),
     scroll: (direction) => invoke(IPC.claimScroll, direction),
     continue: (input) => invoke(IPC.claimContinue, input),
     cancel: () => invoke(IPC.claimCancel),
     stop: () => invoke(IPC.claimStop),
     runPlaybook: (input) => invoke(IPC.claimRunPlaybook, input),
     logs: (limit) => invoke(IPC.claimLogs, limit),
+  },
+  passkeys: {
+    list: () => invoke(IPC.passkeysList),
+    get: (platformSlug) => invoke(IPC.passkeysGet, platformSlug),
+    save: (input) => invoke(IPC.passkeysSave, input),
+    importToProvider: (input) => invoke(IPC.passkeysImport, input),
+    check: (platformSlug) => invoke(IPC.passkeysCheck, platformSlug),
+    remove: (platformSlug) => invoke(IPC.passkeysRemove, platformSlug),
   },
   events: {
     on(channel: EventChannel, cb: (payload: unknown) => void) {

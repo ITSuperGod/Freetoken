@@ -55,11 +55,15 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 ### 登录领取
 
-- 左侧选择活动或「手动打开平台登录」，右侧内嵌 `WebContentsView` 打开平台页面。
+- 左侧选择活动或「手动打开平台登录」，中间内嵌 `WebContentsView` 打开平台页面；左栏支持点击顶部折叠按钮收起/展开，给浏览器留出更多空间。
+- 地址栏可直接输入网址并回车，在当前内嵌浏览器中打开；页面内链接、新窗口链接，以及情报详情里的来源页面 / 平台官网 / 原文证据链接都会一键在「登录领取」的内嵌浏览器中打开，不再跳转到系统浏览器。
 - 每个平台使用独立持久化分区（`persist:platform-<slug>`），登录状态跨重启保留；不能读取你系统浏览器的 Cookie。
-- 攻略步骤支持 `goto / click / fill / wait / waitFor / assertText / extract / human`；`human` 步骤会暂停并显示提示，等你完成后点「继续」。
+- 攻略步骤支持 `goto / click / fill / wait / waitFor / assertText / extract / human`；`human` 步骤会暂停并显示提示，等你完成后点「继续」；执行中可中止并保留当前页面和登录会话。
+- 支持工具栏左右按钮、鼠标横向拖动、触控板横向滚动与 `Shift + 滚轮` 横向滑动页面。
+- **平台密钥本地保存与剩余额度**：攻略 `extract` 或人工步骤提取到疑似 API Key 时，会自动使用 `safeStorage` 加密保存到本地（也可在右侧「平台密钥与一键导入」手动粘贴保存或更新）。之后可随时点击「查询剩余额度」：支持 DeepSeek、SiliconFlow、OpenRouter 余额接口，以及通用 `/user/balance`、`/models` 验证；其它平台会按本地配置额度与本地用量估算。若平台返回 401/403 或过期错误，会标记「已过期」并提示「重新登录平台」，一键重新打开该平台登录页。
+- **登录后一键导入**：保存密钥后，在领取页右侧点击「一键导入到供应商」（或在「供应商 → 从情报导入」中点击对应活动的一键导入），会用已保存密钥、API Base URL、免费模型与额度自动创建或更新供应商配置，并同步到本地网关，无需手动复制粘贴 API Key。
 - 不绕过验证码、不模拟破解风控；成功 / 失败会上报后端 `/api/v1/intel/reports`（离线时排队，联网后自动补报）。
-- 内嵌浏览器只允许 http/https 导航；页面内新窗口链接交给系统浏览器打开。
+- 内嵌浏览器只允许 http/https 导航。
 
 ### 客户端配置（CC Switch）
 
@@ -126,10 +130,10 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 ## 数据与安全
 
 - 数据目录：Windows 为 `%APPDATA%\FreeToken`，macOS 为 `~/Library/Application Support/FreeToken`。核心数据库 `freetoken.sqlite`（sql.js WASM，内存运行、事务后原子写盘 `tmp + rename`，损坏时自动备份并以空库启动）。
-- 本地数据库存有：设置、加密后的密钥、供应商与模型、自定义别名、用量记录、运行状态与冷却、情报快照/事件缓存、分析提交缓存、待补报队列、领取日志。
+- 本地数据库存有：设置、加密后的密钥（供应商 API Key 与平台密钥）、供应商与模型、自定义别名、用量记录、运行状态与冷却、情报快照/事件缓存、分析提交缓存、待补报队列、领取日志、平台密钥元数据。
 - 网关只监听 `127.0.0.1`，所有 `/v1/*` 与 `/healthz` 之外的业务接口都校验本地 Token。
 - 情报后端只接收链接分析请求与匿名领取成功/失败上报（平台、offer id、错误码、版本号等），不包含任何 API Key、Cookie 或对话内容。
-- 领取用内嵌浏览器启用 `sandbox` 与 `contextIsolation`，不注入脚本到平台页面，不读取或导出平台登录凭证。
+- 领取用内嵌浏览器启用 `sandbox` 与 `contextIsolation`，仅注入页面滑动交互辅助脚本，不读取或导出平台登录 Cookie；提取到本地的平台密钥仅保存在本机加密存储中，用于余额查询、一键导入供应商及本地网关调用，恢复登录提示不会上传任何密钥。
 
 ## 测试
 
@@ -142,7 +146,7 @@ php backend/tests/run.php
 
 - core：路由引擎、虚拟模型解析、情报 schema、客户端配置构建、用量聚合等。
 - gateway：OpenAI / Anthropic / Responses 协议与 SSE 翻译、重试切换、免费模式不回退付费、响应头与别名还原。
-- desktop：设置、密钥存储、供应商 CRUD、客户端配置写入/备份/回滚、用量统计、情报同步/离线队列等主进程服务（使用临时 sql.js 数据库与模拟 fetch）。
+- desktop：设置、密钥存储、供应商 CRUD、平台密钥保存/余额查询/一键导入、客户端配置写入/备份/回滚、用量统计、情报同步/离线队列等主进程服务（使用临时 sql.js 数据库与模拟 fetch）。
 
 ## 常见问题
 

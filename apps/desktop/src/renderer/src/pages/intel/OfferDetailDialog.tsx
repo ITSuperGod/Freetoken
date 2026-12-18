@@ -1,6 +1,6 @@
 import { CalendarClock, ExternalLink, FileText, Globe, KeyRound, ListChecks, ShieldCheck, Sparkles } from 'lucide-react';
 import type { IntelProvider, Offer } from '@freetoken/core';
-import { api } from '@/lib/api';
+import { useUiStore } from '@/stores/ui';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import {
   deadlineInfo,
@@ -32,6 +32,14 @@ export function OfferDetailDialog({
   const statusInfo = offerStatusInfo(offer.status);
   const deadline = deadlineInfo(offer.ends_at);
   const defaultStart = offer.source_url ?? provider?.console_url ?? provider?.website ?? '';
+  const openInternal = (url: string) => {
+    useUiStore.getState().openUrlInClaim(url, {
+      offerId: offer.id,
+      providerSlug: offer.provider_slug ?? provider?.slug,
+      title: offer.title,
+    });
+    onClose();
+  };
 
   const eligibilityEntries = Object.entries(offer.eligibility ?? {});
   const rateLimitEntries = Object.entries(offer.rate_limits ?? {});
@@ -51,12 +59,12 @@ export function OfferDetailDialog({
       footer={
         <>
           {offer.source_url ? (
-            <Button variant="ghost" onClick={() => void api.app.openExternal(offer.source_url!)}>
+            <Button variant="ghost" onClick={() => openInternal(offer.source_url!)}>
               <ExternalLink className="h-3.5 w-3.5" /> 查看来源页面
             </Button>
           ) : null}
           {provider?.website ? (
-            <Button variant="ghost" onClick={() => void api.app.openExternal(provider.website!)}>
+            <Button variant="ghost" onClick={() => openInternal(provider.website!)}>
               <Globe className="h-3.5 w-3.5" /> 平台官网
             </Button>
           ) : null}
@@ -140,7 +148,7 @@ export function OfferDetailDialog({
                       <button
                         type="button"
                         className="inline-flex items-center gap-1 text-accent/80 hover:text-accent hover:underline"
-                        onClick={() => void api.app.openExternal(ev.url)}
+                        onClick={() => openInternal(ev.url)}
                       >
                         <ExternalLink className="h-3 w-3" /> {ev.url}
                       </button>

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { session, shell, WebContentsView, type BrowserWindow } from 'electron';
+import { session, WebContentsView, type BrowserWindow } from 'electron';
 import type { ClaimPlaybook, ClaimStep } from '@freetoken/core';
 import { resolveClaimSteps } from '@freetoken/core';
 import type {
@@ -8,14 +8,30 @@ import type {
   ClaimSessionInfo,
   ClaimStartInput,
   ClaimStateEvent,
+  PlatformKeySaveInput,
   Rect,
 } from '@shared/api';
 import type { AppDatabase } from './db';
+
+export interface CapturedExtraction {
+  providerSlug: string;
+  platformName?: string;
+  offerId: number | null;
+  baseUrl?: string | null;
+  protocol?: string;
+  models?: string[];
+  quota?: PlatformKeySaveInput['quota'];
+  label: string;
+  value: string;
+  url: string;
+}
 
 export interface ClaimServiceOptions {
   db: AppDatabase;
   getWindow: () => BrowserWindow | null;
   onEvent: (event: ClaimStateEvent) => void;
+  /** 从页面提取到疑似 API Key 时回调；返回已保存记录用于事件提示 */
+  onCredential?: (input: CapturedExtraction) => { platformSlug: string; keyLast4: string | null } | null;
 }
 
 function sanitizeKey(input: string): string {
@@ -36,6 +52,7 @@ export class ClaimService {
   private running = false;
   private cancelRequested = false;
   private lastBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private captureMeta: Omit<CapturedExtraction, 'label' | 'value' | 'url'> | null = null;
 
   constructor(private readonly opts: ClaimServiceOptions) {}
 
@@ -47,9 +64,14 @@ export class ClaimService {
     return this.running;
   }
 
-  private emit(step?: ClaimStateEvent['step']): void {
+  private emit(step?: ClaimStateEvent['step'], captured?: ClaimStateEvent['captured']): void {
     try {
-      this.opts.onEvent({ type: 'state', session: this.sessionInfo(), ...(step ? { step } : {}) });
+      this.opts.onEvent({
+        type: 'state',
+        session: this.sessionInfo(),
+        ...(step ? { step } : {}),
+        ...(captured ? { captured } : {}),
+      });
     } catch {
       // ignore
     }
@@ -115,6 +137,7 @@ export class ClaimService {
       }
     }
     this.running = false;
+    this.captureMeta = null;
     this.state = null;
     if (emitNull) this.emit();
   }
@@ -189,6 +212,15 @@ export class ClaimService {
       error: null,
       logs: [],
     };
+    this.captureMeta = {
+      providerSlug: input.providerSlug || 'platform',
+      platformName: input.platformName ?? input.title ?? input.providerSlug,
+      offerId: input.offerId,
+      baseUrl: input.baseUrl ?? null,
+      protocol: input.protocol,
+      models: input.models,
+      quota: input.quota,
+    };
     this.log('info', `打开 ${startUrl}`);
 
     const wc = view.webContents;
@@ -225,8 +257,9 @@ export class ClaimService {
       pushState();
     });
     wc.setWindowOpenHandler(({ url }) => {
+      // 链接在当前内嵌浏览器中打开，不弹出系统浏览器
       if (/^https?:\/\//i.test(url)) {
-        void shell.openExternal(url);
+        void this.goto(url).catch(() => undefined);
       }
       return { action: 'deny' };
     });
@@ -393,6 +426,38 @@ export class ClaimService {
     }
   }
 
+  /** 在当前内嵌浏览器中打开链接（地址栏与站内链接统一入口）。 */
+  async goto(rawUrl: string): Promise<void> {
+    const wc = this.view?.webContents;
+    if (!wc || !this.state) throw new Error('请先打开平台页面');
+    let url = String(rawUrl ?? '').trim();
+    if (!url) throw new Error('请输入网址');
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error('网址格式不正确');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('只能打开 http/https 链接');
+    }
+    const target = parsed.toString();
+    this.state.url = target;
+    this.state.loading = true;
+    this.log('info', `打开链接 ${target}`);
+    this.emit();
+    try {
+      await wc.loadURL(target);
+    } catch (err) {
+      if (this.state) {
+        this.state.loading = false;
+        this.log('warn', `加载页面失败：${err instanceof Error ? err.message : String(err)}`);
+        this.emit();
+      }
+    }
+  }
+
   /** 横向滑动内嵌页面（工具栏按钮调用）。优先滚动页码中心点的横向滚动容器。 */
   async scroll(direction: 'left' | 'right'): Promise<void> {
     const wc = this.view?.webContents;
@@ -468,6 +533,36 @@ export class ClaimService {
 
   private assertNotCancelled(): void {
     if (this.cancelRequested || !this.view) throw new StepError('已取消');
+  }
+
+  /** 尝试把提取到的内容识别为平台 API Key 并持久化到本地密钥库。 */
+  private tryCapture(label: string, value: string): void {
+    const state = this.state;
+    const meta = this.captureMeta;
+    if (!state || !meta || !this.opts.onCredential) return;
+    const trimmed = String(value ?? '').trim();
+    if (!trimmed) return;
+    let url = state.url;
+    try {
+      url = this.view?.webContents.getURL() || url;
+    } catch {
+      // ignore
+    }
+    try {
+      const saved = this.opts.onCredential({
+        ...meta,
+        providerSlug: state.providerSlug || meta.providerSlug,
+        label,
+        value: trimmed,
+        url,
+      });
+      if (saved) {
+        this.log('info', `已自动保存平台密钥（${saved.platformSlug} ····${saved.keyLast4 ?? '????'}）`);
+        this.emit(undefined, { platformSlug: saved.platformSlug, label, keyLast4: saved.keyLast4 });
+      }
+    } catch {
+      // 保存失败不影响攻略执行
+    }
   }
 
   private async runStep(step: ClaimStep, index: number): Promise<void> {
@@ -571,6 +666,7 @@ export class ClaimService {
         const existing = this.state!.extracted.find((e) => e.label === key);
         if (existing) existing.value = result.value;
         else this.state!.extracted.push({ label: key, value: result.value } satisfies ClaimExtractedValue);
+        this.tryCapture(key, result.value);
         break;
       }
       case 'human': {
@@ -589,6 +685,7 @@ export class ClaimService {
         if (userValue !== undefined && step.saveAs) {
           this.state.vars[step.saveAs] = userValue;
           this.state.extracted.push({ label: step.saveAs, value: userValue });
+          this.tryCapture(step.saveAs, userValue);
         }
         break;
       }

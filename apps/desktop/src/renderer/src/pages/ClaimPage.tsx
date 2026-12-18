@@ -7,28 +7,36 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   CircleStop,
   Clock3,
+  CornerDownLeft,
+  Download,
   ExternalLink,
+  Gauge,
   Globe,
   History,
   Home,
   KeyRound,
   ListChecks,
   Loader2,
+  LogIn,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldAlert,
   Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { ClaimPlaybook, ClaimStep, IntelProvider, Offer } from '@freetoken/core';
 import { resolveClaimSteps } from '@freetoken/core';
-import type { ClaimSessionInfo, ClaimStepEvent } from '@shared/api';
+import type { ClaimSessionInfo, ClaimStepEvent, PlatformKeyRecord, PlatformKeyStatus } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/format';
 import {
@@ -48,16 +56,36 @@ interface PlatformEntry {
   name: string;
   url: string;
   website?: string | null;
+  apiBaseUrl?: string | null;
+  protocol?: string;
   offers: number;
+}
+
+const KEY_STATUS_INFO: Record<PlatformKeyStatus, { label: string; variant: 'ok' | 'warn' | 'bad' | 'accent' | 'muted' }> = {
+  valid: { label: '有效', variant: 'ok' },
+  saved: { label: '已保存', variant: 'accent' },
+  expired: { label: '已过期', variant: 'bad' },
+  error: { label: '查询失败', variant: 'warn' },
+  unknown: { label: '待验证', variant: 'muted' },
+};
+
+function formatQuotaNumber(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '—';
+  return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
 
 export function ClaimPage() {
   const qc = useQueryClient();
   const focusOfferId = useUiStore((s) => s.claimFocusOfferId);
   const clearFocus = useUiStore((s) => s.clearClaimFocus);
+  const gotoRequest = useUiStore((s) => s.claimGotoRequest);
+  const clearClaimGoto = useUiStore((s) => s.clearClaimGoto);
+  const sideCollapsed = useUiStore((s) => s.claimSideCollapsed);
+  const toggleClaimSide = useUiStore((s) => s.toggleClaimSide);
   const { data: intel } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
   const { data: session } = useQuery({ queryKey: queryKeys.claimSession, queryFn: () => api.claim.session() });
   const { data: claimLogs = [] } = useQuery({ queryKey: queryKeys.claimLogs, queryFn: () => api.claim.logs(30), refetchInterval: 10_000 });
+  const { data: passkeys = [] } = useQuery({ queryKey: queryKeys.passkeys, queryFn: () => api.passkeys.list(), staleTime: 5000 });
   const { data: gatewayStatus } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 8000 });
 
   const snapshot = intel?.snapshot ?? null;
@@ -76,6 +104,10 @@ export function ClaimPage() {
   const [customPlatform, setCustomPlatform] = useState('');
   const [customUrl, setCustomUrl] = useState('');
   const [manualOpen, setManualOpen] = useState(false);
+  const [address, setAddress] = useState('');
+  const addressEditingRef = useRef(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [keyBusy, setKeyBusy] = useState<'save' | 'check' | 'import' | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boundsRef = useRef({ x: 0, y: 0, width: 0, height: 0 });
@@ -146,7 +178,12 @@ export function ClaimPage() {
       window.removeEventListener('resize', sendBounds);
       window.clearTimeout(t);
     };
-  }, [sendBounds, session?.id, manualOpen]);
+  }, [sendBounds, session?.id, manualOpen, sideCollapsed]);
+
+  // 地址栏跟随内嵌页面 URL（用户正在编辑时不覆盖输入）
+  useEffect(() => {
+    if (session?.url && !addressEditingRef.current) setAddress(session.url);
+  }, [session?.url]);
 
   useEffect(() => {
     return () => {
@@ -189,6 +226,8 @@ export function ClaimPage() {
         name: p.name,
         url: p.console_url || p.website || '',
         website: p.website,
+        apiBaseUrl: p.api_base_url,
+        protocol: p.protocol,
         offers: withOffer.get(p.slug) ?? 0,
       }))
       .filter((p) => !!p.url)
@@ -201,6 +240,11 @@ export function ClaimPage() {
     title: string;
     startUrl: string;
     playbook: ClaimPlaybook | null;
+    platformName?: string;
+    baseUrl?: string | null;
+    protocol?: string;
+    models?: string[];
+    quota?: Offer['quota'];
   }) => {
     if (!input.startUrl.trim()) {
       toast.warn('没有可打开的地址', '该平台未登记官网/控制台链接，请到「手动打开平台」中输入网址');
@@ -218,6 +262,11 @@ export function ClaimPage() {
           startUrl: input.startUrl,
           playbook: input.playbook,
           partitionKey: input.providerSlug,
+          platformName: input.platformName,
+          baseUrl: input.baseUrl ?? null,
+          protocol: input.protocol,
+          models: input.models,
+          quota: input.quota,
         },
         rect,
       );
@@ -236,6 +285,14 @@ export function ClaimPage() {
     }
   };
 
+  const offerMeta = (offer: Offer | null, provider: IntelProvider | null) => ({
+    platformName: provider?.name ?? offer?.provider_name ?? offer?.provider_slug ?? offer?.title,
+    baseUrl: offer?.api_base_url ?? provider?.api_base_url ?? null,
+    protocol: offer?.protocol ?? provider?.protocol ?? 'openai',
+    models: offer?.free_models ?? [],
+    quota: offer?.quota,
+  });
+
   const openSelected = (withPlaybook: boolean) => {
     if (!selectedOffer) return;
     const startUrl =
@@ -250,6 +307,7 @@ export function ClaimPage() {
       title: selectedOffer.title,
       startUrl,
       playbook: withPlaybook ? activePlaybook : null,
+      ...offerMeta(selectedOffer, selectedProvider),
     });
   };
 
@@ -338,7 +396,190 @@ export function ClaimPage() {
       title: platform?.name ?? '手动登录',
       startUrl: url,
       playbook: null,
+      platformName: platform?.name ?? '手动登录',
+      baseUrl: platform?.apiBaseUrl ?? null,
+      protocol: platform?.protocol ?? 'openai',
+      models: [],
     });
+  };
+
+  /** 在领取页内嵌浏览器打开任意链接（无会话则新建，同平台会话则直接跳转）。 */
+  const openInternalUrl = (url: string) => {
+    if (!url) return;
+    useUiStore.getState().openUrlInClaim(url, {
+      offerId: selectedOffer?.id ?? null,
+      providerSlug: selectedOffer?.provider_slug ?? selectedProvider?.slug,
+      title: selectedOffer?.title ?? selectedProvider?.name,
+    });
+  };
+
+  const goAddress = async () => {
+    const raw = address.trim();
+    if (!raw) return;
+    if (!session) {
+      await startSession({
+        offerId: selectedOffer?.id ?? null,
+        providerSlug: selectedOffer?.provider_slug ?? selectedProvider?.slug ?? 'manual',
+        title: selectedOffer?.title ?? selectedProvider?.name ?? '内嵌网页',
+        startUrl: raw,
+        playbook: null,
+        ...offerMeta(selectedOffer, selectedProvider),
+      });
+      return;
+    }
+    try {
+      await api.claim.goto(raw);
+      addressEditingRef.current = false;
+    } catch (err) {
+      toast.error('打开网址失败', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // 站内链接/情报原文等一键跳转请求：在内嵌浏览器中打开（跨平台时切换独立会话）
+  useEffect(() => {
+    if (!gotoRequest) return;
+    clearClaimGoto();
+    const req = gotoRequest;
+    const offer = req.offerId != null ? offers.find((o) => o.id === req.offerId) ?? null : null;
+    const provider = offer ? providers.find((p) => p.slug === offer.provider_slug) ?? null : null;
+    if (req.offerId != null) {
+      setSelectedId(req.offerId);
+      setPlaybookIndex(0);
+    }
+    const providerSlug = req.providerSlug ?? offer?.provider_slug ?? provider?.slug ?? 'web';
+    const sameSession =
+      !!session &&
+      (session.providerSlug ?? 'web') === providerSlug &&
+      (req.offerId == null || session.offerId === req.offerId || session.offerId == null);
+    if (sameSession) {
+      void api.claim.goto(req.url).catch((err) => {
+        toast.error('打开链接失败', err instanceof Error ? err.message : String(err));
+      });
+      return;
+    }
+    void startSession({
+      offerId: req.offerId ?? null,
+      providerSlug,
+      title: req.title ?? offer?.title ?? provider?.name ?? '内嵌网页',
+      startUrl: req.url,
+      playbook: null,
+      ...offerMeta(offer, provider),
+    });
+  }, [gotoRequest]);
+
+  // 当前平台 slug 与已保存密钥记录
+  const keySlug = selectedOffer
+    ? selectedOffer.provider_slug ??
+      selectedProvider?.slug ??
+      (session?.providerSlug && session.providerSlug !== 'manual' && session.providerSlug !== 'web'
+        ? session.providerSlug
+        : 'platform')
+    : session?.providerSlug && session.providerSlug !== 'manual'
+      ? session.providerSlug
+      : null;
+  const keyRecord: PlatformKeyRecord | null = keySlug
+    ? passkeys.find((p) => p.platformSlug === keySlug) ?? null
+    : null;
+  const importBaseUrl = keySlug
+    ? keyRecord?.baseUrl ?? selectedOffer?.api_base_url ?? selectedProvider?.api_base_url ?? null
+    : null;
+
+  const keyBaseMeta = () => {
+    if (!keySlug) throw new Error('当前没有可保存密钥的平台');
+    const meta = offerMeta(selectedOffer, selectedProvider);
+    return {
+      platformSlug: keySlug,
+      platformName: selectedProvider?.name ?? selectedOffer?.provider_name ?? meta.platformName,
+      offerId: selectedOffer?.id ?? session?.offerId ?? null,
+      baseUrl: keyRecord?.baseUrl ?? meta.baseUrl,
+      protocol: meta.protocol,
+      models: meta.models,
+      quota: meta.quota,
+    };
+  };
+
+  const savePasskey = async (apiKeyOverride?: string) => {
+    if (!keySlug) return;
+    const apiKey = (apiKeyOverride ?? keyInput).trim();
+    if (!apiKey) {
+      toast.warn('请填写或从页面提取 API Key');
+      return;
+    }
+    setKeyBusy('save');
+    try {
+      await api.passkeys.save({ ...keyBaseMeta(), apiKey });
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      setKeyInput('');
+      toast.success('平台密钥已保存', `已加密保存在本机（${keySlug}），可用于剩余额度查询与一键导入`);
+    } catch (err) {
+      toast.error('保存密钥失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setKeyBusy(null);
+    }
+  };
+
+  const checkPasskey = async () => {
+    if (!keySlug) return;
+    setKeyBusy('check');
+    try {
+      const record = await api.passkeys.check(keySlug);
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      if (record.status === 'expired') {
+        toast.warn('平台密钥已过期', record.statusMessage ?? '请重新登录平台获取新的 API Key');
+      } else if (record.status === 'valid') {
+        toast.success('密钥有效', record.quotaInfo?.message ?? record.statusMessage ?? '查询成功');
+      } else {
+        toast.info('额度查询完成', record.statusMessage ?? record.quotaInfo?.message ?? '平台未返回余额');
+      }
+    } catch (err) {
+      toast.error('查询剩余额度失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setKeyBusy(null);
+    }
+  };
+
+  const importPasskey = async () => {
+    if (!keySlug) return;
+    if (!importBaseUrl) {
+      toast.warn('缺少 API Base URL', '该活动/平台未登记 API Base URL，无法一键导入供应商');
+      return;
+    }
+    setKeyBusy('import');
+    try {
+      const meta = keyBaseMeta();
+      const res = await api.passkeys.importToProvider({
+        platformSlug: keySlug,
+        platformName: meta.platformName,
+        offerId: meta.offerId,
+        baseUrl: importBaseUrl,
+        protocol: meta.protocol,
+        models: meta.models,
+        quota: meta.quota,
+        apiKey: keyInput.trim() || undefined,
+      });
+      setKeyInput('');
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      void qc.invalidateQueries({ queryKey: queryKeys.providers });
+      void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
+      void qc.invalidateQueries({ queryKey: queryKeys.clients });
+      toast.success(res.created ? '已一键导入供应商' : '已更新供应商配置', `${res.provider.name} · 密钥尾号 ${res.apiKeyLast4}，本地网关已同步`);
+    } catch (err) {
+      toast.error('一键导入失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setKeyBusy(null);
+    }
+  };
+
+  const removePasskey = async () => {
+    if (!keySlug) return;
+    try {
+      await api.passkeys.remove(keySlug);
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      setKeyInput('');
+      toast.info('已删除本地保存的平台密钥');
+    } catch (err) {
+      toast.error('删除密钥失败', err instanceof Error ? err.message : String(err));
+    }
   };
 
   const hasSession = !!session;
@@ -354,14 +595,43 @@ export function ClaimPage() {
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
-      {/* 左栏：活动与平台 */}
+      {/* 左栏：活动与平台（支持收起/展开） */}
+      {sideCollapsed ? (
+        <aside className="flex w-11 shrink-0 flex-col items-center gap-2.5 border-r border-line bg-white py-3">
+          <button
+            type="button"
+            onClick={toggleClaimSide}
+            className="rounded-md p-1.5 text-muted transition hover:bg-panel2 hover:text-fg"
+            title="展开活动列表"
+          >
+            <ChevronsRight className="h-4 w-4" />
+          </button>
+          <KeyRound className="h-4 w-4 text-accent" />
+          <span
+            className="mt-1 text-[10.5px] font-medium tracking-widest text-muted"
+            style={{ writingMode: 'vertical-rl' }}
+          >
+            登录领取
+          </span>
+        </aside>
+      ) : (
       <aside className="flex w-[292px] shrink-0 flex-col border-r border-line bg-white">
         <div className="space-y-2.5 border-b border-line px-3.5 py-3.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
               <KeyRound className="h-3.5 w-3.5 text-accent" /> 登录领取
             </h2>
-            <Badge variant="outline">{offers.length} 个活动</Badge>
+            <div className="flex items-center gap-1">
+              <Badge variant="outline">{offers.length} 个活动</Badge>
+              <button
+                type="button"
+                onClick={toggleClaimSide}
+                className="rounded-md p-1 text-muted transition hover:bg-panel2 hover:text-fg"
+                title="收起左栏"
+              >
+                <ChevronsLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
@@ -492,6 +762,7 @@ export function ClaimPage() {
           )}
         </div>
       </aside>
+      )}
 
       {/* 中间：内嵌浏览器区域 */}
       <section className="flex min-w-0 flex-1 flex-col bg-slate-50">
@@ -551,7 +822,13 @@ export function ClaimPage() {
           >
             <ChevronRight className="h-4 w-4" />
           </button>
-          <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-slate-50 px-2.5">
+          <form
+            className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-slate-50 px-2.5 transition focus-within:border-accent/60 focus-within:bg-white"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void goAddress();
+            }}
+          >
             {session?.loading ? (
               <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
             ) : session ? (
@@ -559,18 +836,29 @@ export function ClaimPage() {
             ) : (
               <Globe className="h-3 w-3 shrink-0 text-faint" />
             )}
-            <span className="truncate font-mono text-[11px] text-muted">{session?.url || '未打开页面'}</span>
-          </div>
-          {session?.url ? (
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              onFocus={() => {
+                addressEditingRef.current = true;
+              }}
+              onBlur={() => {
+                addressEditingRef.current = false;
+                if (!session) setAddress('');
+              }}
+              placeholder={session ? '输入网址后回车，在当前内嵌浏览器中打开' : '输入网址后回车，在内嵌浏览器中打开'}
+              className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-muted outline-none placeholder:text-faint"
+              spellCheck={false}
+              autoComplete="off"
+            />
             <button
-              type="button"
-              onClick={() => void api.app.openExternal(session.url)}
-              className="rounded-md p-1.5 text-muted transition hover:bg-panel2 hover:text-fg"
-              title="在系统浏览器中打开当前地址"
+              type="submit"
+              className="rounded p-0.5 text-muted transition hover:bg-panel2 hover:text-accent"
+              title="在当前内嵌浏览器中打开（回车）"
             >
-              <ExternalLink className="h-3.5 w-3.5" />
+              <CornerDownLeft className="h-3.5 w-3.5" />
             </button>
-          ) : null}
+          </form>
           {hasSession ? (
             <Button variant="danger" size="sm" onClick={() => void stopSession()}>
               <X className="h-3 w-3" /> 关闭页面
@@ -604,7 +892,7 @@ export function ClaimPage() {
                       <Sparkles className="h-3.5 w-3.5" /> 打开平台登录页
                     </Button>
                     {selectedOffer?.source_url ? (
-                      <Button variant="secondary" onClick={() => void api.app.openExternal(selectedOffer.source_url!)}>
+                      <Button variant="secondary" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
                         <ExternalLink className="h-3.5 w-3.5" /> 先看活动原文
                       </Button>
                     ) : null}
@@ -697,7 +985,7 @@ export function ClaimPage() {
                   {hasSession && session?.offerId === selectedOffer.id ? '重新打开平台登录页' : '打开平台登录页'}
                 </Button>
                 {selectedOffer.source_url ? (
-                  <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal(selectedOffer.source_url!)}>
+                  <Button variant="ghost" size="sm" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
                     <ExternalLink className="h-3 w-3" /> 活动原文
                   </Button>
                 ) : null}
@@ -915,11 +1203,208 @@ export function ClaimPage() {
                 <div className="space-y-1">
                   {session.extracted.map((e, i) => (
                     <div key={i} className="rounded-md border border-accent/25 bg-accent/6 px-2.5 py-1.5">
-                      <div className="text-[10px] text-faint">{e.label}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[10px] text-faint">{e.label}</div>
+                        <button
+                          type="button"
+                          className="text-[10px] text-accent hover:underline"
+                          onClick={() => setKeyInput(e.value)}
+                        >
+                          填入密钥框
+                        </button>
+                      </div>
                       <div className="font-mono text-[11px] break-all text-accent">{e.value}</div>
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : null}
+
+            {/* 平台密钥：本地保存、剩余额度查询与一键导入 */}
+            {keySlug ? (
+              <div className="border-b border-line px-4 py-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
+                    <KeyRound className="h-3.5 w-3.5 text-accent" /> 平台密钥与一键导入
+                  </span>
+                  {keyRecord ? (
+                    <Badge variant={KEY_STATUS_INFO[keyRecord.status].variant}>
+                      {KEY_STATUS_INFO[keyRecord.status].label}
+                    </Badge>
+                  ) : (
+                    <Badge variant="muted">未保存</Badge>
+                  )}
+                </div>
+
+                {keyRecord ? (
+                  <>
+                    <div className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[11px] text-muted">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>已加密保存的密钥</span>
+                        <span className="font-mono text-fg">····{keyRecord.keyLast4 ?? '????'}</span>
+                      </div>
+                      {keyRecord.baseUrl ? (
+                        <div className="truncate font-mono text-[10.5px] text-faint">{keyRecord.baseUrl}</div>
+                      ) : (
+                        <div className="text-[10.5px] text-warn">尚未登记 API Base URL，导入前需补充</div>
+                      )}
+                      {keyRecord.quotaInfo ? (
+                        <div className="space-y-0.5 border-t border-line/70 pt-1">
+                          {keyRecord.quotaInfo.remaining !== null ? (
+                            <div className="text-[11px] font-medium text-fg">
+                              剩余额度：{formatQuotaNumber(keyRecord.quotaInfo.remaining)}{' '}
+                              {keyRecord.quotaInfo.unit ?? keyRecord.quotaInfo.currency ?? ''}
+                              {keyRecord.quotaInfo.total !== null
+                                ? ` / ${formatQuotaNumber(keyRecord.quotaInfo.total)}`
+                                : ''}
+                              {keyRecord.quotaInfo.used !== null
+                                ? `（已用 ${formatQuotaNumber(keyRecord.quotaInfo.used)}）`
+                                : ''}
+                            </div>
+                          ) : null}
+                          {keyRecord.quotaInfo.message ? (
+                            <div className="text-[10.5px] leading-relaxed text-faint">{keyRecord.quotaInfo.message}</div>
+                          ) : null}
+                        </div>
+                      ) : keyRecord.statusMessage ? (
+                        <div
+                          className={cn(
+                            'text-[10.5px] leading-relaxed',
+                            keyRecord.status === 'expired' ? 'text-bad' : 'text-faint',
+                          )}
+                        >
+                          {keyRecord.statusMessage}
+                        </div>
+                      ) : null}
+                      {keyRecord.lastCheckedAt ? (
+                        <div className="text-[10px] text-faint">
+                          上次查询：{formatRelativeTime(keyRecord.lastCheckedAt)}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {keyRecord.status === 'expired' ? (
+                      <div className="mt-2 rounded-lg border border-bad/30 bg-bad/8 px-2.5 py-2 text-[11px] leading-relaxed text-bad">
+                        <div className="flex items-start gap-1.5">
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{keyRecord.statusMessage ?? '平台密钥已过期或失效，请重新登录平台获取新的 API Key。'}</span>
+                        </div>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          className="mt-2 w-full"
+                          loading={starting}
+                          onClick={() => openSelected(!!activePlaybook)}
+                        >
+                          <LogIn className="h-3 w-3" /> 重新登录平台
+                        </Button>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={keyBusy === 'check'}
+                        disabled={!keyRecord.hasKey || keyBusy === 'import'}
+                        onClick={() => void checkPasskey()}
+                        title="使用本地保存的密钥查询平台剩余额度或验证密钥是否仍有效"
+                      >
+                        <Gauge className="h-3 w-3" /> 查询剩余额度
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={keyBusy === 'import'}
+                        disabled={!importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || keyBusy === 'check'}
+                        onClick={() => void importPasskey()}
+                        title={importBaseUrl ? '使用已保存的密钥一键创建/更新供应商配置' : '缺少 API Base URL，无法导入'}
+                      >
+                        <Download className="h-3 w-3" /> {keyRecord.providerId ? '更新供应商配置' : '一键导入到供应商'}
+                      </Button>
+                    </div>
+                    {keyRecord.providerId ? (
+                      <p className="mt-1 text-[10.5px] leading-relaxed text-faint">
+                        已关联供应商配置，本地网关会自动同步；可到「供应商」页测试模型连通性。
+                      </p>
+                    ) : null}
+                    {!importBaseUrl ? (
+                      <p className="mt-1 text-[10.5px] leading-relaxed text-warn">
+                        该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。
+                      </p>
+                    ) : null}
+
+                    <div className="mt-2 flex gap-1.5">
+                      <Input
+                        type="password"
+                        value={keyInput}
+                        onChange={(e) => setKeyInput(e.target.value)}
+                        placeholder="粘贴新的 API Key 可更新密钥"
+                        className="h-8 flex-1 text-xs"
+                        autoComplete="off"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={keyBusy === 'save'}
+                        disabled={!keyInput.trim() || keyBusy === 'import'}
+                        onClick={() => void savePasskey()}
+                      >
+                        更新密钥
+                      </Button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void removePasskey()}
+                      className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-bad"
+                    >
+                      <Trash2 className="h-3 w-3" /> 删除本地保存的密钥
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      登录并在攻略中提取到 API Key 后会自动加密保存在本机，后续可随时查询剩余额度或一键导入供应商。也可以在下方手动粘贴保存。
+                    </p>
+                    <div className="mt-2 flex gap-1.5">
+                      <Input
+                        type="password"
+                        value={keyInput}
+                        onChange={(e) => setKeyInput(e.target.value)}
+                        placeholder="粘贴平台 API Key"
+                        className="h-8 flex-1 text-xs"
+                        autoComplete="off"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={keyBusy === 'save'}
+                        disabled={!keyInput.trim() || keyBusy === 'import'}
+                        onClick={() => void savePasskey()}
+                      >
+                        保存
+                      </Button>
+                    </div>
+                    <div className="mt-2">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="w-full"
+                        loading={keyBusy === 'import'}
+                        disabled={!importBaseUrl || !keyInput.trim() || keyBusy === 'save'}
+                        onClick={() => void importPasskey()}
+                        title={importBaseUrl ? '保存密钥并一键创建供应商配置' : '缺少 API Base URL，无法导入'}
+                      >
+                        <Download className="h-3 w-3" /> 保存密钥并一键导入供应商
+                      </Button>
+                    </div>
+                    {!importBaseUrl ? (
+                      <p className="mt-1 text-[10.5px] leading-relaxed text-warn">
+                        该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。
+                      </p>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
 

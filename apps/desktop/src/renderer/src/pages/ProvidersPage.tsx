@@ -175,14 +175,17 @@ export function ProvidersPage() {
     queryFn: () => api.providers.list(),
   });
   const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 30_000 });
+  const { data: passkeys = [] } = useQuery({ queryKey: queryKeys.passkeys, queryFn: () => api.passkeys.list(), staleTime: 5000 });
 
   const [editing, setEditing] = useState<ProviderDraft | null>(null);
   const [removing, setRemoving] = useState<ProviderConfig | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [importingOfferId, setImportingOfferId] = useState<number | null>(null);
   const [probes, setProbes] = useState<Record<string, { ok: boolean; message: string; latencyMs: number } | 'loading'>>({});
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: queryKeys.providers });
+    void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
     void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
     void qc.invalidateQueries({ queryKey: queryKeys.clients });
   };
@@ -284,6 +287,44 @@ export function ProvidersPage() {
         });
       }),
     });
+  };
+
+  const savedPasskeyFor = (offer: (typeof importCandidates)[number]) => {
+    const slug = offer.provider_slug ?? '';
+    if (!slug) return null;
+    return passkeys.find((p) => p.platformSlug === slug && p.hasKey) ?? null;
+  };
+
+  /** 已登录并保存了平台密钥时，一键创建/更新供应商配置（无需手动粘贴 API Key）。 */
+  const quickImport = async (offer: (typeof importCandidates)[number]) => {
+    const saved = savedPasskeyFor(offer);
+    if (!saved || !offer.api_base_url) {
+      openImport(offer);
+      return;
+    }
+    const provider = snapshot?.providers.find((x) => x.slug === offer.provider_slug || x.name === offer.provider_name);
+    const protocol: ProviderProtocol = offer.protocol === 'anthropic' ? 'anthropic' : offer.protocol === 'gemini' ? 'gemini' : 'openai';
+    setImportingOfferId(offer.id);
+    try {
+      const res = await api.passkeys.importToProvider({
+        platformSlug: saved.platformSlug,
+        platformName: provider?.name ?? offer.provider_name ?? offer.provider_slug ?? offer.title,
+        offerId: offer.id,
+        baseUrl: offer.api_base_url,
+        protocol,
+        models: offer.free_models,
+        quota: offer.quota,
+      });
+      invalidate();
+      toast.success(
+        res.created ? '已一键导入供应商' : '已更新供应商配置',
+        `${res.provider.name} · 密钥尾号 ${res.apiKeyLast4}，已同步到本地网关`,
+      );
+    } catch (err) {
+      toast.error('一键导入失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setImportingOfferId(null);
+    }
   };
 
   return (
@@ -522,7 +563,7 @@ export function ProvidersPage() {
         onClose={() => setImportOpen(false)}
         width="max-w-2xl"
         title="从情报导入供应商"
-        description="以下活动情报中包含 API Base URL 与免费模型。选择后会自动预填供应商表单，你只需补上登录平台后获取的 API Key。"
+        description="在「登录领取」页登录并保存过平台密钥的活动可直接一键导入；其它活动会打开预填表单，补上 API Key 即可保存。"
       >
         {importCandidates.length === 0 ? (
           <EmptyState
@@ -532,25 +573,48 @@ export function ProvidersPage() {
           />
         ) : (
           <div className="space-y-2">
-            {importCandidates.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                onClick={() => openImport(o)}
-                className="flex w-full items-start justify-between gap-3 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-left transition hover:border-accent/40 hover:bg-panel2/60"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[13px] font-medium text-fg">{o.provider_name ?? o.provider_slug ?? o.title}</span>
-                    <Badge variant="outline">{o.protocol ?? 'openai'}</Badge>
-                    {o.free_models.length > 0 ? <Badge variant="violet">{o.free_models.length} 个免费模型</Badge> : null}
-                  </div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-accent">{o.api_base_url}</div>
-                  <div className="mt-0.5 truncate text-[11px] text-faint">{o.title}</div>
+            {importCandidates.map((o) => {
+              const saved = savedPasskeyFor(o);
+              const importing = importingOfferId === o.id;
+              return (
+                <div
+                  key={o.id}
+                  className="flex items-start gap-2 rounded-lg border border-line bg-slate-50 px-2.5 py-2 transition hover:border-accent/40 hover:bg-panel2/60"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openImport(o)}
+                    className="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md px-1 py-0.5 text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13px] font-medium text-fg">{o.provider_name ?? o.provider_slug ?? o.title}</span>
+                        <Badge variant="outline">{o.protocol ?? 'openai'}</Badge>
+                        {o.free_models.length > 0 ? <Badge variant="violet">{o.free_models.length} 个免费模型</Badge> : null}
+                        {saved ? (
+                          <Badge variant="accent">已保存密钥 ····{saved.keyLast4 ?? '????'}</Badge>
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-accent">{o.api_base_url}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-faint">{o.title}</div>
+                    </div>
+                    <CirclePlus className="mt-1 h-4 w-4 shrink-0 text-accent" />
+                  </button>
+                  {saved ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="mt-0.5 shrink-0"
+                      loading={importing}
+                      disabled={importingOfferId !== null && !importing}
+                      onClick={() => void quickImport(o)}
+                    >
+                      <Download className="h-3 w-3" /> {saved.providerId ? '更新供应商' : '一键导入'}
+                    </Button>
+                  ) : null}
                 </div>
-                <CirclePlus className="mt-1 h-4 w-4 shrink-0 text-accent" />
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </Dialog>
