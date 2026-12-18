@@ -295,12 +295,13 @@ export class IntelService {
   async analyze(input: AnalyzeInput): Promise<AnalyzeResponse> {
     const url = (input.url ?? '').trim();
     if (!/^https?:\/\//i.test(url)) throw new Error('请输入以 http:// 或 https:// 开头的完整链接');
+    // 分析是同步请求：DeepSeek Fetch + Chat 可能需要几十秒
     const res = await this.request(
       '/api/v1/intel/analyze',
       {
         method: 'POST',
-        body: JSON.stringify({ url, note: (input.note ?? '').trim() || undefined, sync: false }),
-        timeoutMs: 30_000,
+        body: JSON.stringify({ url, note: (input.note ?? '').trim() || undefined, sync: true }),
+        timeoutMs: 300_000,
       },
       { auth: true },
     );

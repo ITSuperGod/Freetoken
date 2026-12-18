@@ -205,7 +205,7 @@ export function SettingsPage() {
               <Globe className="h-4 w-4 text-accent" /> 情报后端
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              后端是自行部署的 PHP (Laravel) 服务，只需要配置一个 DeepSeek API Key 就能自动联网搜索、分析活动链接并生成情报快照。部署步骤见项目 <code className="font-mono text-faint">docs/baota-deploy.md</code>。
+              后端是纯 PHP + JSON 文件存储的服务（无需数据库），只需要配置一个 DeepSeek API Key 就能自动联网搜索、分析活动链接并生成情报快照。部署步骤见项目 <code className="font-mono text-faint">docs/baota-deploy.md</code>。
             </p>
           </div>
           <Badge variant={intelState?.source === 'remote' ? 'ok' : intelState?.error ? 'warn' : 'muted'}>

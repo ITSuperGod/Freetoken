@@ -5,11 +5,15 @@ info:
   description: |
     FreeToken 自助情报后端对外接口契约（source of truth）。
 
+    存储：
+    - 纯 PHP + JSON 文件（backend/data/state.json 与 intel-snapshot.json），无数据库 / 队列。
+
     数据流：
     - 桌面端定时拉取 `GET /api/v1/intel/snapshot`（带 `version` 条件请求，命中返回 304）。
     - 桌面端轮询 `GET /api/v1/intel/events?after=<cursor>` 获取增量事件。
-    - 桌面端提交链接 `POST /api/v1/intel/analyze`，由后端调用 DeepSeek Fetch/Chat 抽取为候选，管理员在 Filament 后台审核后才发布到快照。
+    - 桌面端提交链接 `POST /api/v1/intel/analyze`，后端在请求内同步调用 DeepSeek Fetch/Chat 抽取为候选，管理员在 `/admin` 审核后才发布到快照。
     - 桌面端上报探测/领取结果 `POST /api/v1/intel/reports`。
+    - 宝塔计划任务每 10 分钟执行 `bin/run.php`，按间隔自动搜索发现、抓取来源并分析待处理提交。
 
     鉴权：
     - 读接口（snapshot / events / submissions/{id}）默认公开。
@@ -80,7 +84,8 @@ paths:
       summary: 提交链接分析所属平台与活动
       description: |
         后端用 DeepSeek Fetch 抓取页面正文，再用 `deepseek-flash` 的 JSON Output 抽取平台/活动/证据句，
-        证据句必须逐字出现在正文中才会入库。结果进入待审核候选池，不会直接发布。
+        证据句必须逐字出现在正文中才会入库。分析在请求内同步完成（最长约 2 分钟，需调大 Nginx `fastcgi_read_timeout`）。
+        结果进入待审核候选池，不会直接发布；管理员在 `/admin` 审核通过后才写入快照。
         同一 canonical URL 已完成分析时直接复用结果，不重复消耗 DeepSeek 调用次数。
       security:
         - ApiKeyHeader: []
@@ -102,17 +107,11 @@ paths:
                   maxLength: 250
                 sync:
                   type: boolean
-                  default: false
-                  description: true 时同步完成分析后再返回（最长约 2 分钟）
+                  default: true
+                  description: 兼容字段；后端始终在请求内同步完成分析后返回（状态 completed 或 failed）
       responses:
         '200':
-          description: 同步分析完成
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AnalyzeResponse'
-        '202':
-          description: 已入队（异步分析）
+          description: 同步分析完成（即使页面抓取/抽取失败也返回 200，失败原因在 submission.error）
           content:
             application/json:
               schema:

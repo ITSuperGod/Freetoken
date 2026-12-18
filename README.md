@@ -4,7 +4,7 @@
 
 - **桌面端（Electron + React）**：`apps/desktop`，使用说明见 [docs/desktop.md](docs/desktop.md)。
 - **共享核心与网关**：`packages/core`（路由引擎 / schema / 配置构建器）、`packages/gateway`（Hono 本地网关与协议翻译）。
-- **情报后端（PHP / Laravel + Filament）**：`backend/`，宝塔部署见 [docs/baota-deploy.md](docs/baota-deploy.md)，OpenAPI 契约见 [contracts/intel.openapi.yaml](contracts/intel.openapi.yaml)。
+- **情报后端（纯 PHP + JSON 文件，无数据库）**：`backend/`，宝塔部署见 [docs/baota-deploy.md](docs/baota-deploy.md)，OpenAPI 契约见 [contracts/intel.openapi.yaml](contracts/intel.openapi.yaml)。
 
 ## 快速开始
 
@@ -33,7 +33,7 @@ pnpm --filter @freetoken/desktop package:win
 - **客户端配置**：一键为 OpenCode / Claude Code / Codex CLI 写入本地网关配置（自动备份、差异预览、可一键移除）。
 - **本地网关**：`127.0.0.1:18610`，虚拟模型 ID（`ft-auto` / `ft-free` / `ft-normal` / `ft-fast` / `ft-smart` / `ft-reasoning` / `ft-x-*`），OpenAI Chat、Anthropic Messages、Responses 入站兼容；普通模式按供应商顺序，免费模式只在免费模型间自动切换，全部不可用时返回 429，绝不静默回退付费。
 - **用量统计**：tokens / 费用 / 请求次数折线图与柱状图、按供应商与模型聚合、最近请求记录。
-- **PHP 情报后端**：只需一个 `DEEPSEEK_API_KEY`（DeepSeek Search / Fetch / JSON Output），宝塔上只需 PHP + MySQL + 一条每分钟计划任务，不需要 Redis / Supervisor / Node / Chromium。
+- **PHP 情报后端**：零依赖纯 PHP 程序，数据全部保存在 `data/*.json` 文件里，不需要 Composer / MySQL / Redis / Supervisor / Node；只需一个 `DEEPSEEK_API_KEY`（DeepSeek Search / Fetch / JSON Output），宝塔上只需 PHP + Nginx + 一条每 10 分钟计划任务。
 
 ## 数据与安全
 

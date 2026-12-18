@@ -24,19 +24,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# Backend (Laravel) local artifacts
-backend/.env
-backend/vendor/
-backend/node_modules/
-backend/public/hot
-backend/public/storage
-backend/storage/*.key
-backend/storage/framework/cache/data/*
-backend/storage/framework/sessions/*
-backend/storage/framework/testing/*
-backend/storage/framework/views/*
-backend/storage/logs/*
-backend/database/*.sqlite
-backend/database/*.sqlite-*
-backend/bootstrap/cache/*.php
-!backend/bootstrap/cache/.gitignore
+# Backend (standalone PHP) local artifacts
+backend/config.php
+backend/data/*
+!backend/data/.gitignore

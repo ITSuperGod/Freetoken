@@ -147,9 +147,9 @@ describe('IntelService', () => {
       const url = String(input);
       if (url === 'https://intel.test/api/v1/intel/analyze') {
         const body = JSON.parse(String(init?.body));
-        expect(body).toEqual({ url: 'https://example.com/promo', note: '备注', sync: false });
+        expect(body).toEqual({ url: 'https://example.com/promo', note: '备注', sync: true });
         expect((init?.headers as Record<string, string>)['x-api-key']).toBe('intel-key');
-        return jsonResponse(analyzePayload, 202);
+        return jsonResponse(analyzePayload, 200);
       }
       if (url === 'https://intel.test/api/v1/intel/submissions/7') {
         return jsonResponse({ ...analyzePayload, submission: { ...analyzePayload.submission, status: 'completed' } });

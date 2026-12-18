@@ -13,7 +13,7 @@ FreeToken Desktop 是一个 Electron 桌面端，把四件事放在一个窗口�
 apps/desktop        Electron 桌面端（主进程、预加载、渲染进程、内嵌网关入口、测试）
 packages/core       共享类型 / 路由引擎 / 情报 schema / 客户端配置构建器
 packages/gateway    Hono 本地网关（OpenAI 兼容 + Anthropic + Responses 协议转换与 SSE 翻译）
-backend             Laravel 12 + Filament 5 情报后端（见 docs/baota-deploy.md）
+backend             纯 PHP + JSON 文件存储的情报后端（见 docs/baota-deploy.md）
 contracts           后端 OpenAPI 契约
 docs                部署与使用文档
 ```
@@ -41,7 +41,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 > 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `FreeToken-Setup-<version>-x64.exe`。尚未配置应用图标（使用 Electron 默认图标），也未配置代码签名。
 
-后端（可选）：把 `backend/` 按 `docs/baota-deploy.md` 部署到宝塔服务器，只需要在 `.env` 填一个 `DEEPSEEK_API_KEY`。桌面端在「设置」里填写后端地址（和可选的 `INTEL_API_KEY`）即可；不配置后端时情报、路由、客户端配置完全离线可用。
+后端（可选）：把 `backend/` 按 `docs/baota-deploy.md` 部署到宝塔服务器，只需要在 `config.php` 填一个 `DEEPSEEK_API_KEY`（不需要数据库 / Composer）。桌面端在「设置」里填写后端地址（和可选的 `INTEL_API_KEY`）即可；不配置后端时情报、路由、客户端配置完全离线可用。
 
 ## 页面与功能
 
@@ -50,7 +50,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 - 展示后端快照中的活动、免费模型、平台和截止时间，可按类型 / 平台 / 状态筛选。
 - 自动定时同步（默认 15 分钟，可在设置修改）；有增量事件与未读提示。
 - 首次启动使用打包内置的 `intel-snapshot.json`；后端不可达时保留本地缓存并显示离线提示。
-- 「分析链接」提交任意活动页 URL 给后端，后端用 DeepSeek Search/Fetch/Chat 抽取，审核后才会发布到快照。
+- 「分析链接」提交任意活动页 URL 给后端，后端同步调用 DeepSeek Fetch/Chat 抽取（最长约 2 分钟），管理员在 `/admin` 审核后才会发布到快照。
 - 活动详情展示原文证据与领取攻略；过期或多次被上报失效的活动会被后端标记待复核。
 
 ### 登录领取
@@ -137,7 +137,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 pnpm --filter @freetoken/core test
 pnpm --filter @freetoken/gateway test
 pnpm --filter @freetoken/desktop test
-cd backend && php artisan test
+php backend/tests/run.php
 ```
 
 - core：路由引擎、虚拟模型解析、情报 schema、客户端配置构建、用量聚合等。
