@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app, BrowserWindow, safeStorage } from 'electron';
 import type { AppInfo } from '@shared/api';
 import { ClaimService } from './claim-service';
+import { recommendedModelsForPlatform } from '../shared/claim-guides';
 import { ClientConfigService } from './client-configs';
 import { AppDatabase } from './db';
 import { GatewayManager } from './gateway-manager';
@@ -140,7 +141,11 @@ async function bootstrap(): Promise<void> {
               offerId: record.offerId ?? input.offerId ?? null,
               baseUrl,
               protocol: record.protocol || input.protocol || 'openai',
-              models: mergeModelIds(input.models, currentRecord.models),
+              models: mergeModelIds(
+                input.models,
+                recommendedModelsForPlatform(record.platformSlug ?? input.providerSlug),
+                currentRecord.models,
+              ),
               quota: input.quota,
             },
             providers,

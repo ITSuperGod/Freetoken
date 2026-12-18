@@ -39,6 +39,13 @@ import type { ClaimPlaybook, ClaimStep, IntelProvider, Offer } from '@freetoken/
 import { resolveClaimSteps } from '@freetoken/core';
 import type { ClaimSessionInfo, ClaimStepEvent, PlatformKeyRecord, PlatformKeyStatus } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
+import {
+  getPlatformClaimGuide,
+  recommendedModelsForPlatform,
+  SIGNUP_FREE_PLATFORM_SLUGS,
+  type ClaimGuideTone,
+  type PlatformClaimGuide,
+} from '@shared/claim-guides';
 import { formatRelativeTime } from '@/lib/format';
 import {
   formatQuota,
@@ -69,6 +76,41 @@ const KEY_STATUS_INFO: Record<PlatformKeyStatus, { label: string; variant: 'ok' 
   error: { label: '查询失败', variant: 'warn' },
   unknown: { label: '待验证', variant: 'muted' },
 };
+
+const GUIDE_BADGE_VARIANT: Record<ClaimGuideTone, 'ok' | 'accent' | 'violet' | 'warn'> = {
+  accent: 'accent',
+  ok: 'ok',
+  violet: 'violet',
+  warn: 'warn',
+};
+
+function probeConsoleUrl(provider: IntelProvider, guide: PlatformClaimGuide): string {
+  return provider.console_url || provider.website || guide.keyPageUrl || '';
+}
+
+function parseModelTokens(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[\s,，;；、]+/)) {
+    const id = part.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+function guidePlaybook(name: string, guide: PlatformClaimGuide): ClaimPlaybook {
+  return {
+    platform: name,
+    kind: 'manual',
+    steps: [],
+    guide: [...guide.steps],
+    adapter_version: '1',
+    last_tested_at: null,
+    success_rate: null,
+  };
+}
 
 function formatQuotaNumber(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
@@ -103,6 +145,8 @@ export function ClaimPage() {
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedPlatformSlug, setSelectedPlatformSlug] = useState<string | null>(null);
+  const [showAllPlatforms, setShowAllPlatforms] = useState(false);
   const [playbookIndex, setPlaybookIndex] = useState(0);
   const [stepStates, setStepStates] = useState<Record<number, ClaimStepEvent>>({});
   const [starting, setStarting] = useState(false);
@@ -118,6 +162,8 @@ export function ClaimPage() {
   const [keyInput, setKeyInput] = useState('');
   const keyInputRef = useRef<HTMLInputElement | null>(null);
   const [keyBusy, setKeyBusy] = useState<'save' | 'check' | 'import' | 'models' | null>(null);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [manualModels, setManualModels] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [keyEditOpen, setKeyEditOpen] = useState(false);
 
@@ -145,15 +191,15 @@ export function ClaimPage() {
       .catch(() => undefined);
   }, [sessionPending, session, boundsReady, focusOfferId, claimAutoStart, qc]);
 
-  // 会话打开/恢复后，让右侧面板与浏览器里的平台活动保持一致
+  // 会话打开/恢复后，让右侧面板与浏览器里的平台保持一致
   const syncedSessionRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!session?.id) return;
+    if (!session?.id || intelPending) return;
     if (syncedSessionRef.current === session.id) return;
-    if (offers.length === 0) return;
     syncedSessionRef.current = session.id;
     if (session.offerId != null && offers.some((o) => o.id === session.offerId)) {
       setSelectedId(session.offerId);
+      setSelectedPlatformSlug(null);
       setPlaybookIndex(0);
       setManualOpen(false);
       return;
@@ -162,16 +208,25 @@ export function ClaimPage() {
       const fallback = offers.find((o) => o.provider_slug === session.providerSlug);
       if (fallback) {
         setSelectedId(fallback.id);
+        setSelectedPlatformSlug(null);
+        setPlaybookIndex(0);
+        setManualOpen(false);
+        return;
+      }
+      if (providers.some((p) => p.slug === session.providerSlug)) {
+        setSelectedId(null);
+        setSelectedPlatformSlug(session.providerSlug);
         setPlaybookIndex(0);
         setManualOpen(false);
       }
     }
-  }, [session?.id, session?.offerId, session?.providerSlug, offers]);
+  }, [session?.id, session?.offerId, session?.providerSlug, offers, providers, intelPending]);
 
   // 从情报卡片跳转过来时，聚焦对应活动
   useEffect(() => {
     if (focusOfferId !== null) {
       setSelectedId(focusOfferId);
+      setSelectedPlatformSlug(null);
       setPlaybookIndex(0);
       if (claimAutoStart) autoStartRef.current = true;
       clearFocus();
@@ -180,11 +235,28 @@ export function ClaimPage() {
 
   // 默认选中第一个可领取活动
   useEffect(() => {
-    if (selectedId === null && offers.length > 0) {
+    if (selectedId === null && selectedPlatformSlug === null && offers.length > 0) {
       const first = offers.find((o) => o.claim_playbooks.length > 0 && o.status !== 'expired') ?? offers[0];
       if (first) setSelectedId(first.id);
     }
-  }, [offers, selectedId]);
+  }, [offers, selectedId, selectedPlatformSlug]);
+
+  // 没有活动时，默认选中有「注册送免费额度 / 免费层」指引的平台，右侧直接给出登录与配置步骤
+  const recommendedDefaultSlug = useMemo(() => {
+    for (const slug of SIGNUP_FREE_PLATFORM_SLUGS) {
+      const hit = providers.find((p) => p.slug === slug && (p.console_url || p.website));
+      if (hit) return hit.slug;
+    }
+    return providers.find((p) => p.console_url || p.website)?.slug ?? null;
+  }, [providers]);
+
+  useEffect(() => {
+    if (intelPending || sessionPending) return;
+    if (selectedId !== null || selectedPlatformSlug !== null) return;
+    if (offers.length > 0) return;
+    if (!recommendedDefaultSlug) return;
+    setSelectedPlatformSlug(recommendedDefaultSlug);
+  }, [intelPending, sessionPending, selectedId, selectedPlatformSlug, offers.length, recommendedDefaultSlug]);
 
   // 订阅 is handled globally, but we also need step events locally:
   useEffect(() => {
@@ -200,6 +272,18 @@ export function ClaimPage() {
 
   const selectedOffer = useMemo(() => offers.find((o) => o.id === selectedId) ?? null, [offers, selectedId]);
   const selectedProvider = selectedOffer ? providers.find((p) => p.slug === selectedOffer.provider_slug) ?? null : null;
+  const selectedPlatformProvider = useMemo(
+    () => (selectedPlatformSlug ? providers.find((p) => p.slug === selectedPlatformSlug) ?? null : null),
+    [providers, selectedPlatformSlug],
+  );
+  const selectedPlatformGuide = useMemo(
+    () => (selectedPlatformProvider ? getPlatformClaimGuide(selectedPlatformProvider) : null),
+    [selectedPlatformProvider],
+  );
+  const selectedOfferGuide = useMemo(
+    () => (selectedProvider ? getPlatformClaimGuide(selectedProvider) : null),
+    [selectedProvider],
+  );
   const activePlaybook: ClaimPlaybook | null = selectedOffer?.claim_playbooks[playbookIndex] ?? null;
   const playbookSteps = useMemo<ClaimStep[]>(() => resolveClaimSteps(activePlaybook), [activePlaybook]);
 
@@ -292,6 +376,43 @@ export function ClaimPage() {
       .sort((a, b) => b.offers - a.offers || a.name.localeCompare(b.name));
   }, [providers, offers]);
 
+  const guidePlatforms = useMemo(() => {
+    const order = new Map(SIGNUP_FREE_PLATFORM_SLUGS.map((slug, index) => [slug, index]));
+    const q = search.trim().toLowerCase();
+    const entries = providers
+      .filter((p) => !!(p.console_url || p.website || p.api_base_url))
+      .map((provider) => ({ provider, guide: getPlatformClaimGuide(provider) }))
+      .filter(({ provider, guide }) => {
+        if (!q) return true;
+        const haystack = [
+          provider.name,
+          provider.slug,
+          provider.name_en ?? '',
+          guide.badge ?? '',
+          guide.summary,
+          ...guide.steps,
+          ...guide.suggestedModels,
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => {
+        const oa = order.get(a.provider.slug) ?? 999;
+        const ob = order.get(b.provider.slug) ?? 999;
+        if (oa !== ob) return oa - ob;
+        return a.provider.name.localeCompare(b.provider.name);
+      });
+    if (q) return entries;
+    const featured = entries.filter((e) => e.guide.featured);
+    if (showAllPlatforms) {
+      const featuredEntries = entries.filter((e) => e.guide.featured);
+      const rest = entries.filter((e) => !e.guide.featured);
+      return [...featuredEntries, ...rest];
+    }
+    return featured.length > 0 ? featured : entries.slice(0, 14);
+  }, [providers, search, showAllPlatforms]);
+
   const startSession = async (input: {
     offerId: number | null;
     providerSlug: string;
@@ -346,13 +467,18 @@ export function ClaimPage() {
     }
   };
 
-  const offerMeta = (offer: Offer | null, provider: IntelProvider | null) => ({
-    platformName: provider?.name ?? offer?.provider_name ?? offer?.provider_slug ?? offer?.title,
-    baseUrl: offer?.api_base_url ?? provider?.api_base_url ?? null,
-    protocol: offer?.protocol ?? provider?.protocol ?? 'openai',
-    models: offer?.free_models ?? [],
-    quota: offer?.quota,
-  });
+  const offerMeta = (offer: Offer | null, provider: IntelProvider | null) => {
+    const slug = provider?.slug ?? offer?.provider_slug ?? null;
+    const suggested = recommendedModelsForPlatform(slug);
+    const offerModels = offer?.free_models ?? [];
+    return {
+      platformName: provider?.name ?? offer?.provider_name ?? offer?.provider_slug ?? offer?.title,
+      baseUrl: offer?.api_base_url ?? provider?.api_base_url ?? null,
+      protocol: offer?.protocol ?? provider?.protocol ?? 'openai',
+      models: offerModels.length > 0 ? offerModels : suggested,
+      quota: offer?.quota,
+    };
+  };
 
   const openSelected = (withPlaybook: boolean) => {
     if (!selectedOffer) return;
@@ -369,6 +495,68 @@ export function ClaimPage() {
       startUrl,
       playbook: withPlaybook ? activePlaybook : null,
       ...offerMeta(selectedOffer, selectedProvider),
+    });
+  };
+
+  /** 打开某个平台的登录/控制台页面（使用内置平台指引）；同平台已有会话时直接跳转。 */
+  const openPlatformGuide = async (provider: IntelProvider, guide: PlatformClaimGuide, preferKeyPage = false) => {
+    const guideUrl = preferKeyPage ? (guide.keyPageUrl || probeConsoleUrl(provider, guide)) : probeConsoleUrl(provider, guide);
+    if (!guideUrl) {
+      toast.warn('没有可打开的地址', '该平台未登记控制台或官网链接，请到「手动打开平台」中输入网址');
+      return;
+    }
+    const sameSession = !!session && session.providerSlug === provider.slug;
+    if (sameSession) {
+      try {
+        await api.claim.goto(guideUrl);
+        addressEditingRef.current = false;
+      } catch (err) {
+        toast.error('打开页面失败', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    const models = guide.suggestedModels.length > 0 ? guide.suggestedModels : recommendedModelsForPlatform(provider.slug);
+    await startSession({
+      offerId: null,
+      providerSlug: provider.slug,
+      title: `${provider.name} · 登录领取`,
+      startUrl: guideUrl,
+      playbook: guidePlaybook(provider.name, guide),
+      platformName: provider.name,
+      baseUrl: provider.api_base_url ?? null,
+      protocol: provider.protocol ?? 'openai',
+      models,
+    });
+  };
+
+  /** 在当前活动页内一键打开 API Key 页面（同平台会话直接导航，否则新建会话并带上指引）。 */
+  const openOfferKeyPage = async (guide: PlatformClaimGuide) => {
+    if (!selectedOffer) return;
+    const provider = selectedProvider;
+    const keyUrl = guide.keyPageUrl || provider?.console_url || provider?.website || selectedOffer.source_url || '';
+    if (!keyUrl) return;
+    const providerSlug = selectedOffer.provider_slug ?? provider?.slug ?? 'platform';
+    const sameSession = !!session && session.providerSlug === providerSlug;
+    if (sameSession) {
+      try {
+        await api.claim.goto(keyUrl);
+        addressEditingRef.current = false;
+      } catch (err) {
+        toast.error('打开页面失败', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    const guideOnlyPlaybook =
+      activePlaybook && (activePlaybook.steps?.length ?? 0) === 0 && resolveClaimSteps(activePlaybook).length > 0
+        ? activePlaybook
+        : guidePlaybook(provider?.name ?? selectedOffer.title, guide);
+    await startSession({
+      offerId: selectedOffer.id,
+      providerSlug,
+      title: selectedOffer.title,
+      startUrl: keyUrl,
+      playbook: guideOnlyPlaybook,
+      ...offerMeta(selectedOffer, provider),
     });
   };
 
@@ -476,21 +664,41 @@ export function ClaimPage() {
       providerSlug: platform?.slug ?? 'manual',
       title: platform?.name ?? '手动登录',
       startUrl: url,
-      playbook: null,
+      playbook: platform
+        ? guidePlaybook(
+            platform.name,
+            getPlatformClaimGuide({
+              slug: platform.slug,
+              name: platform.name,
+              console_url: platform.url || null,
+              website: platform.website ?? null,
+              api_base_url: platform.apiBaseUrl ?? null,
+              protocol: platform.protocol ?? 'openai',
+            }),
+          )
+        : null,
       platformName: platform?.name ?? '手动登录',
       baseUrl: platform?.apiBaseUrl ?? null,
       protocol: platform?.protocol ?? 'openai',
-      models: [],
+      models: platform ? recommendedModelsForPlatform(platform.slug) : [],
     });
   };
 
   /** 在领取页内嵌浏览器打开任意链接（无会话则新建，同平台会话则直接跳转）。 */
-  const openInternalUrl = (url: string) => {
+  const openInternalUrl = (
+    url: string,
+    overrides?: { offerId?: number | null; providerSlug?: string; title?: string },
+  ) => {
     if (!url) return;
+    const offerId = overrides && 'offerId' in overrides ? (overrides.offerId ?? null) : (selectedOffer?.id ?? null);
     useUiStore.getState().openUrlInClaim(url, {
-      offerId: selectedOffer?.id ?? null,
-      providerSlug: selectedOffer?.provider_slug ?? selectedProvider?.slug,
-      title: selectedOffer?.title ?? selectedProvider?.name,
+      offerId,
+      providerSlug:
+        overrides?.providerSlug ??
+        selectedOffer?.provider_slug ??
+        selectedProvider?.slug ??
+        selectedPlatformProvider?.slug,
+      title: overrides?.title ?? selectedOffer?.title ?? selectedProvider?.name ?? selectedPlatformProvider?.name,
     });
   };
 
@@ -500,11 +708,11 @@ export function ClaimPage() {
     if (!session) {
       await startSession({
         offerId: selectedOffer?.id ?? null,
-        providerSlug: selectedOffer?.provider_slug ?? selectedProvider?.slug ?? 'manual',
-        title: selectedOffer?.title ?? selectedProvider?.name ?? '内嵌网页',
+        providerSlug: selectedOffer?.provider_slug ?? selectedProvider?.slug ?? selectedPlatformProvider?.slug ?? 'manual',
+        title: selectedOffer?.title ?? selectedProvider?.name ?? selectedPlatformProvider?.name ?? '内嵌网页',
         startUrl: raw,
-        playbook: null,
-        ...offerMeta(selectedOffer, selectedProvider),
+        playbook: selectedPlatformProvider && selectedPlatformGuide ? guidePlaybook(selectedPlatformProvider.name, selectedPlatformGuide) : null,
+        ...offerMeta(selectedOffer, selectedProvider ?? selectedPlatformProvider),
       });
       return;
     }
@@ -522,10 +730,18 @@ export function ClaimPage() {
     clearClaimGoto();
     const req = gotoRequest;
     const offer = req.offerId != null ? offers.find((o) => o.id === req.offerId) ?? null : null;
-    const provider = offer ? providers.find((p) => p.slug === offer.provider_slug) ?? null : null;
+    const provider = offer
+      ? providers.find((p) => p.slug === offer.provider_slug) ?? null
+      : req.providerSlug
+        ? providers.find((p) => p.slug === req.providerSlug) ?? null
+        : null;
     if (req.offerId != null) {
       setSelectedId(req.offerId);
+      setSelectedPlatformSlug(null);
       setPlaybookIndex(0);
+    } else if (provider) {
+      setSelectedId(null);
+      setSelectedPlatformSlug(provider.slug);
     }
     const providerSlug = req.providerSlug ?? offer?.provider_slug ?? provider?.slug ?? 'web';
     const sameSession =
@@ -548,15 +764,15 @@ export function ClaimPage() {
     });
   }, [gotoRequest]);
 
-  // 当前平台 slug 与已保存密钥记录（内嵌浏览器已打开平台时以会话平台为准）
+  // 当前平台 slug 与已保存密钥记录（优先使用当前选中的活动/平台指引，其次已打开的会话平台）
   const sessionPlatformSlug =
     session?.providerSlug && !['manual', 'web', 'platform'].includes(session.providerSlug)
       ? session.providerSlug
       : null;
-  const selectedPlatformSlug = selectedOffer
+  const selectedOfferPlatformSlug = selectedOffer
     ? (selectedOffer.provider_slug ?? selectedProvider?.slug ?? null)
     : null;
-  const keySlug = sessionPlatformSlug ?? selectedPlatformSlug ?? (selectedOffer ? 'platform' : null);
+  const keySlug = selectedOfferPlatformSlug ?? selectedPlatformSlug ?? sessionPlatformSlug ?? (selectedOffer ? 'platform' : null);
   const keyOffer = keySlug
     ? selectedOffer?.provider_slug === keySlug
       ? selectedOffer
@@ -564,6 +780,7 @@ export function ClaimPage() {
     : null;
   const keyProvider = keySlug
     ? (providers.find((p) => p.slug === keySlug) ??
+      (selectedPlatformProvider?.slug === keySlug ? selectedPlatformProvider : null) ??
       (selectedOffer?.provider_slug === keySlug ? selectedProvider : null))
     : null;
   const keyRecord: PlatformKeyRecord | null = keySlug
@@ -571,17 +788,19 @@ export function ClaimPage() {
     : null;
   const importBaseUrl = keySlug ? (keyRecord?.baseUrl ?? keyOffer?.api_base_url ?? keyProvider?.api_base_url ?? null) : null;
   const keyPlatformLabel = keyProvider?.name ?? keyOffer?.provider_name ?? keySlug;
+  const keySuggestedModels = keySlug ? recommendedModelsForPlatform(keySlug) : [];
 
   const keyBaseMeta = () => {
     if (!keySlug) throw new Error('当前没有可保存密钥的平台');
     const meta = offerMeta(keyOffer, keyProvider);
+    const models = meta.models.length > 0 ? meta.models : recommendedModelsForPlatform(keySlug);
     return {
       platformSlug: keySlug,
       platformName: keyProvider?.name ?? keyOffer?.provider_name ?? meta.platformName ?? keySlug,
       offerId: keyOffer?.id ?? session?.offerId ?? null,
       baseUrl: keyRecord?.baseUrl ?? meta.baseUrl,
       protocol: meta.protocol,
-      models: meta.models,
+      models,
       quota: keyOffer?.quota,
     };
   };
@@ -594,13 +813,16 @@ export function ClaimPage() {
       return;
     }
     setKeyBusy('save');
+    setKeyError(null);
     try {
       await api.passkeys.save({ ...keyBaseMeta(), apiKey });
       void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
       setKeyInput('');
       toast.success('平台密钥已保存', `已加密保存在本机（${keySlug}），可用于剩余额度查询与一键导入`);
     } catch (err) {
-      toast.error('保存密钥失败', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('保存密钥失败', message);
     } finally {
       setKeyBusy(null);
     }
@@ -609,6 +831,7 @@ export function ClaimPage() {
   const checkPasskey = async () => {
     if (!keySlug) return;
     setKeyBusy('check');
+    setKeyError(null);
     try {
       const record = await api.passkeys.check(keySlug);
       void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
@@ -620,7 +843,9 @@ export function ClaimPage() {
         toast.info('额度查询完成', record.statusMessage ?? record.quotaInfo?.message ?? '平台未返回余额');
       }
     } catch (err) {
-      toast.error('查询剩余额度失败', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('查询剩余额度失败', message);
     } finally {
       setKeyBusy(null);
     }
@@ -629,6 +854,7 @@ export function ClaimPage() {
   const fetchPasskeyModels = async () => {
     if (!keySlug) return;
     setKeyBusy('models');
+    setKeyError(null);
     try {
       const res = await api.passkeys.fetchModels(keySlug);
       void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
@@ -644,7 +870,9 @@ export function ClaimPage() {
         toast.warn('自动获取模型 ID 失败', res.message || '平台未返回模型列表');
       }
     } catch (err) {
-      toast.error('自动获取模型 ID 失败', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('自动获取模型 ID 失败', message);
     } finally {
       setKeyBusy(null);
     }
@@ -662,6 +890,7 @@ export function ClaimPage() {
       return;
     }
     setKeyBusy('import');
+    setKeyError(null);
     try {
       const meta = keyBaseMeta();
       const res = await api.passkeys.importToProvider({
@@ -682,16 +911,74 @@ export function ClaimPage() {
       const fetched = res.modelsFetched;
       const modelText = fetched?.ok
         ? ` · 自动获取 ${fetched.models.length} 个模型 ID（共 ${res.provider.models.length} 个）`
-        : '';
+        : res.provider.models.length > 0
+          ? ` · 已配置 ${res.provider.models.length} 个模型 ID`
+          : '';
       toast.success(
         res.created ? '已一键导入供应商' : '已更新供应商配置',
         `${res.provider.name}${modelText} · 密钥尾号 ${res.apiKeyLast4}，本地网关已同步`,
       );
-      if (fetched && !fetched.ok && res.provider.models.length === 0) {
-        toast.warn('模型 ID 未自动获取', `${fetched.message}，可在右侧点击「自动获取模型 ID」或手动填写`);
+      if (fetched?.authFailed) {
+        toast.warn('API Key 验证失败', fetched.message || '请确认 Key 是否正确、是否已过期，或重新登录平台获取新 Key');
+      } else if (fetched && !fetched.ok && res.provider.models.length === 0) {
+        toast.warn(
+          '模型 ID 未自动获取',
+          `${fetched.message}，请在右侧点击「填入推荐模型」或手动填写模型 ID 后更新供应商配置`,
+        );
       }
     } catch (err) {
-      toast.error('一键导入失败', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('一键导入失败', message);
+    } finally {
+      setKeyBusy(null);
+    }
+  };
+
+  /** 自动获取失败或平台未提供 /models 时，手动填入/选择模型 ID 并更新供应商配置 */
+  const applyManualModels = async () => {
+    if (!keySlug) return;
+    if (!keyRecord?.hasKey) {
+      toast.warn('请先保存 API Key', '保存密钥后再填写模型 ID 并更新供应商配置');
+      return;
+    }
+    const added = parseModelTokens(manualModels);
+    if (added.length === 0) {
+      toast.warn('请填写模型 ID', '多个模型 ID 用逗号分隔，例如 qwen-plus, qwen-turbo');
+      return;
+    }
+    if (!importBaseUrl) {
+      toast.warn('缺少 API Base URL', '该平台未登记 API Base URL，无法更新供应商配置');
+      return;
+    }
+    setKeyBusy('models');
+    setKeyError(null);
+    try {
+      const meta = keyBaseMeta();
+      const models = [...new Set([...keyRecord.models, ...added])];
+      const res = await api.passkeys.importToProvider({
+        platformSlug: keySlug,
+        platformName: meta.platformName,
+        offerId: meta.offerId,
+        baseUrl: importBaseUrl,
+        protocol: meta.protocol,
+        models,
+        quota: meta.quota,
+        autoFetchModels: false,
+      });
+      setManualModels('');
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      void qc.invalidateQueries({ queryKey: queryKeys.providers });
+      void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
+      void qc.invalidateQueries({ queryKey: queryKeys.clients });
+      toast.success(
+        res.created ? '已导入供应商并写入模型 ID' : '已更新供应商模型配置',
+        `${res.provider.name} · 共 ${res.provider.models.length} 个模型 ID，本地网关已同步`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('更新模型配置失败', message);
     } finally {
       setKeyBusy(null);
     }
@@ -717,9 +1004,13 @@ export function ClaimPage() {
       await api.passkeys.remove(keySlug);
       void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
       setKeyInput('');
+      setKeyError(null);
+      setManualModels('');
       toast.info('已删除本地保存的平台密钥');
     } catch (err) {
-      toast.error('删除密钥失败', err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      setKeyError(message);
+      toast.error('删除密钥失败', message);
     }
   };
 
@@ -735,6 +1026,8 @@ export function ClaimPage() {
       (session?.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
   const hasStructuredPlaybook = (activePlaybook?.steps.length ?? 0) > 0;
   const isGuideOnly = !!activePlaybook && !hasStructuredPlaybook && playbookSteps.length > 0;
+  const selectedPlatformSessionOpen =
+    !!session && !!selectedPlatformProvider && session.providerSlug === selectedPlatformProvider.slug;
   const keySaved = !!keyRecord?.hasKey;
   const keyImported = !!keyRecord?.providerId;
   const keyExpired = keyRecord?.status === 'expired';
@@ -744,6 +1037,347 @@ export function ClaimPage() {
   const activeStage = !step1Done ? 1 : !step2Done ? 2 : 3;
   const cannotRunSelected = hasSession && !canRunOnSession;
   const showGuideCard = isGuideOnly && canRunOnSession && !isRunning && !isWaitingHuman && !isError;
+
+  /** 重新打开当前选中活动/平台的控制台页面（供密钥过期时重新登录） */
+  const reopenCurrentPlatform = () => {
+    if (selectedOffer) {
+      openSelected(!!activePlaybook);
+      return;
+    }
+    if (selectedPlatformProvider && selectedPlatformGuide) {
+      void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide);
+    }
+  };
+
+  /** 重新打开当前平台的 API Key 页面；没有直达链接时回退到控制台 */
+  const reopenKeyPage = () => {
+    if (selectedOffer && selectedOfferGuide) {
+      void openOfferKeyPage(selectedOfferGuide);
+      return;
+    }
+    if (selectedPlatformProvider && selectedPlatformGuide) {
+      void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide, true);
+      return;
+    }
+    reopenCurrentPlatform();
+  };
+
+  const keyPanel = keySlug ? (
+              <div className="border-b border-line px-4 py-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
+                    <KeyRound className="h-3.5 w-3.5 text-accent" /> API Key 与一键导入
+                  </span>
+                  {keyRecord ? (
+                    <Badge variant={KEY_STATUS_INFO[keyRecord.status].variant}>{KEY_STATUS_INFO[keyRecord.status].label}</Badge>
+                  ) : (
+                    <Badge variant="muted">未保存</Badge>
+                  )}
+                </div>
+                {keyError ? (
+                  <div className="mb-2 rounded-lg border border-bad/35 bg-bad/8 px-2.5 py-2 text-[11px] leading-relaxed text-bad">
+                    {keyError}
+                  </div>
+                ) : null}
+
+                {keyRecord ? (
+                  <>
+                    {keyExpired ? (
+                      <div className="rounded-xl border border-bad/35 bg-bad/8 p-3">
+                        <div className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-bad">
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{keyRecord.statusMessage ?? '保存的 API Key 已过期或失效，请重新登录平台获取新的 Key。'}</span>
+                        </div>
+                        <Button
+                          variant="danger"
+                          className="mt-2.5 w-full"
+                          loading={starting}
+                          onClick={reopenKeyPage}
+                        >
+                          <LogIn className="h-4 w-4" /> 重新登录平台获取新 Key
+                        </Button>
+                      </div>
+                    ) : null}
+
+                    <div className="space-y-1.5 rounded-xl border border-line bg-slate-50 px-3 py-2.5 text-[11.5px] text-muted">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>已加密保存在本机的密钥{keyPlatformLabel ? `（${keyPlatformLabel}）` : ''}</span>
+                        <span className="font-mono font-medium text-fg">····{keyRecord.keyLast4 ?? '????'}</span>
+                      </div>
+                      {keyRecord.baseUrl ? (
+                        <div className="truncate font-mono text-[10.5px] text-faint">{keyRecord.baseUrl}</div>
+                      ) : (
+                        <div className="text-[11px] text-warn">
+                          该活动/平台未登记 API Base URL，无法一键导入；可到「供应商」页手动添加。
+                        </div>
+                      )}
+                      <div className="space-y-1 border-t border-line/70 pt-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted">模型 ID（{keyRecord.models.length}）</span>
+                          <button
+                            type="button"
+                            disabled={!keyRecord.hasKey || keyExpired || keyBusy !== null}
+                            onClick={() => void fetchPasskeyModels()}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-medium text-accent transition hover:underline disabled:opacity-45"
+                          >
+                            {keyBusy === 'models' ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            自动获取模型 ID
+                          </button>
+                        </div>
+                        {keyRecord.models.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {keyRecord.models.slice(0, 10).map((id) => (
+                              <span
+                                key={id}
+                                className="max-w-full truncate rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-fg/80 ring-1 ring-line/70"
+                                title={id}
+                              >
+                                {id}
+                              </span>
+                            ))}
+                            {keyRecord.models.length > 10 ? (
+                              <span className="self-center text-[10px] text-faint">+{keyRecord.models.length - 10}</span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="text-[10.5px] leading-relaxed text-faint">
+                            尚未获取模型 ID；一键导入时会自动调用平台 /models 接口获取，也可点击上方手动获取。
+                          </div>
+                        )}
+                        {keyRecord.modelsFetchedAt ? (
+                          <div className="text-[10px] text-faint">
+                            模型 ID 更新于 {formatRelativeTime(keyRecord.modelsFetchedAt)}
+                          </div>
+                        ) : null}
+                        {keyRecord.modelsError ? (
+                          <div className="text-[10.5px] leading-relaxed text-warn">模型获取提示：{keyRecord.modelsError}</div>
+                        ) : null}
+                        <div className="space-y-1 border-t border-line/70 pt-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] text-muted">手动填写模型 ID（逗号分隔）</span>
+                            {keySuggestedModels.length > 0 ? (
+                              <button
+                                type="button"
+                                disabled={keyExpired || keyBusy !== null}
+                                onClick={() => setManualModels(keySuggestedModels.join(', '))}
+                                className="text-[10px] font-medium text-accent transition hover:underline disabled:opacity-45"
+                              >
+                                填入推荐模型
+                              </button>
+                            ) : null}
+                          </div>
+                          <div className="flex gap-1.5">
+                            <Input
+                              value={manualModels}
+                              onChange={(e) => setManualModels(e.target.value)}
+                              placeholder={
+                                keySuggestedModels.length > 0
+                                  ? keySuggestedModels.join(', ')
+                                  : '例如 qwen-plus, qwen-turbo'
+                              }
+                              className="h-7 flex-1 font-mono text-[10.5px]"
+                              autoComplete="off"
+                            />
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              loading={keyBusy === 'models'}
+                              disabled={
+                                !keyRecord.hasKey ||
+                                keyExpired ||
+                                !manualModels.trim() ||
+                                (keyBusy !== null && keyBusy !== 'models')
+                              }
+                              onClick={() => void applyManualModels()}
+                            >
+                              更新配置
+                            </Button>
+                          </div>
+                          <div className="text-[10px] leading-relaxed text-faint">
+                            自动获取失败或平台不支持 /models 时，填入模型 ID 后会写入密钥记录并更新已导入的供应商。
+                          </div>
+                        </div>
+                      </div>
+                      {keyRecord.quotaInfo ? (
+                        <div className="space-y-0.5 border-t border-line/70 pt-1.5">
+                          {keyRecord.quotaInfo.remaining !== null ? (
+                            <div className="text-[11.5px] font-medium text-fg">
+                              剩余额度：{formatQuotaNumber(keyRecord.quotaInfo.remaining)}{' '}
+                              {keyRecord.quotaInfo.unit ?? keyRecord.quotaInfo.currency ?? ''}
+                              {keyRecord.quotaInfo.total !== null
+                                ? ` / ${formatQuotaNumber(keyRecord.quotaInfo.total)}`
+                                : ''}
+                              {keyRecord.quotaInfo.used !== null
+                                ? `（已用 ${formatQuotaNumber(keyRecord.quotaInfo.used)}）`
+                                : ''}
+                            </div>
+                          ) : null}
+                          {keyRecord.quotaInfo.message ? (
+                            <div className="text-[10.5px] leading-relaxed text-faint">{keyRecord.quotaInfo.message}</div>
+                          ) : null}
+                        </div>
+                      ) : keyRecord.statusMessage && !keyExpired ? (
+                        <div className="border-t border-line/70 pt-1.5 text-[10.5px] leading-relaxed text-faint">
+                          {keyRecord.statusMessage}
+                        </div>
+                      ) : null}
+                      {keyRecord.lastCheckedAt ? (
+                        <div className="text-[10px] text-faint">上次查询：{formatRelativeTime(keyRecord.lastCheckedAt)}</div>
+                      ) : null}
+                    </div>
+
+                    {keyImported ? (
+                      <div className="mt-2 rounded-lg border border-ok/35 bg-ok/8 px-3 py-2 text-[11.5px] leading-relaxed text-ok">
+                        已自动保存并导入供应商、同步到本地网关，现在可以在模型路由里选择该平台的免费模型了。
+                        <div className="mt-1.5 flex gap-2">
+                          <Button variant="secondary" size="sm" onClick={() => useUiStore.getState().setPage('providers')}>
+                            查看供应商
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => useUiStore.getState().setPage('routing')}>
+                            去模型路由
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-2.5 space-y-2">
+                      <Button
+                        variant="primary"
+                        className="w-full"
+                        loading={keyBusy === 'import'}
+                        disabled={keyExpired || !importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || (keyBusy !== null && keyBusy !== 'import')}
+                        onClick={() => void importPasskey()}
+                        title={keyExpired ? '密钥已过期，请重新登录平台或更换 API Key' : undefined}
+                      >
+                        <Download className="h-4 w-4" /> {keyImported ? '更新供应商配置' : '一键导入到供应商'}
+                      </Button>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="flex-1"
+                          loading={keyBusy === 'check'}
+                          disabled={!keyRecord.hasKey || (keyBusy !== null && keyBusy !== 'check')}
+                          onClick={() => void checkPasskey()}
+                        >
+                          <Gauge className="h-3 w-3" /> 查询剩余额度
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setKeyEditOpen((v) => !v)}>
+                          {keyEditOpen ? '收起' : '更换 Key'}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {keyEditOpen ? (
+                      <div className="mt-2 flex gap-1.5">
+                        <Input
+                          ref={keyInputRef}
+                          type="password"
+                          value={keyInput}
+                          onChange={(e) => setKeyInput(e.target.value)}
+                          onPaste={(e) => {
+                            const pasted = e.clipboardData.getData('text').trim();
+                            if (pasted && looksLikePastedKey(pasted)) {
+                              e.preventDefault();
+                              setKeyInput(pasted);
+                              window.setTimeout(() => submitKey(pasted), 30);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && keyInput.trim()) {
+                              e.preventDefault();
+                              submitKey();
+                            }
+                          }}
+                          placeholder="粘贴新的 API Key（回车保存）"
+                          className="h-8 flex-1 text-xs"
+                          autoComplete="off"
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={keyBusy === 'save' || keyBusy === 'import'}
+                          disabled={!keyInput.trim() || keyBusy === 'import'}
+                          onClick={() => submitKey()}
+                        >
+                          保存
+                        </Button>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void removePasskey()}
+                      className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-bad"
+                    >
+                      <Trash2 className="h-3 w-3" /> 删除本地保存的密钥
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[11.5px] leading-relaxed text-muted">
+                      {hasSession
+                        ? '页面出现 API Key 时会自动保存并导入供应商；也可以直接粘贴到下方，粘贴后自动完成。'
+                        : '登录后页面出现 API Key 会自动保存并导入供应商；也可以粘贴 API Key 到下方。'}
+                    </p>
+                    <div className="mt-2.5">
+                      <Input
+                        ref={keyInputRef}
+                        type="password"
+                        value={keyInput}
+                        onChange={(e) => setKeyInput(e.target.value)}
+                        placeholder="粘贴平台 API Key（粘贴后自动保存并导入）"
+                        className="h-9 w-full text-xs"
+                        autoComplete="off"
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData('text').trim();
+                          if (pasted && looksLikePastedKey(pasted)) {
+                            e.preventDefault();
+                            setKeyInput(pasted);
+                            window.setTimeout(() => submitKey(pasted), 30);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && keyInput.trim()) {
+                            e.preventDefault();
+                            submitKey();
+                          }
+                        }}
+                      />
+                    </div>
+                    <Button
+                      variant="primary"
+                      className="mt-2 w-full"
+                      loading={keyBusy === 'import' || keyBusy === 'save'}
+                      disabled={!keyInput.trim() || !importBaseUrl}
+                      onClick={() => submitKey()}
+                      title={importBaseUrl ? '保存密钥并创建供应商配置' : '缺少 API Base URL，无法一键导入'}
+                    >
+                      <Download className="h-4 w-4" /> 保存并一键导入供应商
+                    </Button>
+                    {!importBaseUrl ? (
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-[10.5px] leading-relaxed text-warn">
+                          该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。仍可先保存密钥：
+                        </p>
+                        <Button
+                          variant="secondary"
+                          className="w-full"
+                          loading={keyBusy === 'save'}
+                          disabled={!keyInput.trim()}
+                          onClick={() => submitKey()}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" /> 仅保存 API Key
+                        </Button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+  ) : null;
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
@@ -797,60 +1431,154 @@ export function ClaimPage() {
         </div>
 
         <div className="flex-1 overflow-y-auto px-2.5 py-2.5">
-          {filteredOffers.length === 0 ? (
-            <p className="px-2 py-6 text-center text-xs leading-relaxed text-muted">
-              {offers.length === 0
-                ? '暂无可领取的活动。可以先到「情报中心」同步或分析活动链接。'
-                : '没有匹配的活动。'}
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {filteredOffers.map((o) => {
-                const active = o.id === selectedId;
-                const status = offerStatusInfo(o.status);
-                const playable = o.claim_playbooks.length > 0;
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => {
-                      autoStartRef.current = false;
-                      setSelectedId(o.id);
-                      setPlaybookIndex(0);
-                      setManualOpen(false);
-                    }}
-                    className={cn(
-                      'w-full rounded-lg border px-2.5 py-2 text-left transition-all',
-                      active
-                        ? 'border-accent/45 bg-accent/10 shadow-[0_0_0_1px_rgba(56,189,248,0.12)]'
-                        : 'border-transparent bg-panel2/40 hover:border-line2 hover:bg-panel2/70',
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-1.5">
-                      <span className="min-w-0 text-[12.5px] leading-snug font-medium text-fg">
-                        {providerDisplayName(o, providers)}
-                      </span>
-                      <Badge variant={status.variant} className="shrink-0 px-1 py-0 text-[9.5px]">
-                        {status.label}
-                      </Badge>
-                    </div>
-                    <div className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted">{o.title}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-faint">
-                      <span className="rounded bg-panel2 px-1 py-0.5">{offerKindLabel(o.kind)}</span>
-                      {playable ? (
-                        <span className="inline-flex items-center gap-0.5 text-accent/90">
-                          <ListChecks className="h-2.5 w-2.5" /> {o.claim_playbooks.length} 个攻略
-                        </span>
-                      ) : (
-                        <span>仅手动</span>
+          {offers.length > 0 ? (
+            filteredOffers.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs leading-relaxed text-muted">没有匹配的活动。</p>
+            ) : (
+              <div className="space-y-1.5">
+                {filteredOffers.map((o) => {
+                  const active = !selectedPlatformSlug && o.id === selectedId;
+                  const status = offerStatusInfo(o.status);
+                  const playable = o.claim_playbooks.length > 0;
+                  return (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => {
+                        autoStartRef.current = false;
+                        setSelectedId(o.id);
+                        setSelectedPlatformSlug(null);
+                        setPlaybookIndex(0);
+                        setManualOpen(false);
+                        setKeyError(null);
+                      }}
+                      className={cn(
+                        'w-full rounded-lg border px-2.5 py-2 text-left transition-all',
+                        active
+                          ? 'border-accent/45 bg-accent/10 shadow-[0_0_0_1px_rgba(56,189,248,0.12)]'
+                          : 'border-transparent bg-panel2/40 hover:border-line2 hover:bg-panel2/70',
                       )}
-                      <span className="truncate">{formatQuota(o)}</span>
-                    </div>
-                  </button>
-                );
-              })}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="min-w-0 text-[12.5px] leading-snug font-medium text-fg">
+                          {providerDisplayName(o, providers)}
+                        </span>
+                        <Badge variant={status.variant} className="shrink-0 px-1 py-0 text-[9.5px]">
+                          {status.label}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted">{o.title}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-faint">
+                        <span className="rounded bg-panel2 px-1 py-0.5">{offerKindLabel(o.kind)}</span>
+                        {playable ? (
+                          <span className="inline-flex items-center gap-0.5 text-accent/90">
+                            <ListChecks className="h-2.5 w-2.5" /> {o.claim_playbooks.length} 个攻略
+                          </span>
+                        ) : (
+                          <span>仅手动</span>
+                        )}
+                        <span className="truncate">{formatQuota(o)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            <div className="mb-2.5 rounded-lg border border-ok/30 bg-ok/6 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+              <span className="font-medium text-fg">暂无可领取活动？</span>{' '}
+              直接从下方选择平台登录：很多平台注册即送免费额度（例如阿里云百炼），登录后创建 API Key 即可自动完成配置。
             </div>
           )}
+
+          {/* 平台登录指引：覆盖注册送免费额度 / 免费层平台 */}
+          <div className="mt-3">
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+                <Sparkles className="h-3 w-3 text-ok" /> 平台登录指引
+                <span className="font-normal text-faint">注册送额度优先</span>
+              </span>
+              <span className="text-[10px] text-faint">{guidePlatforms.length} 个</span>
+            </div>
+            {guidePlatforms.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs leading-relaxed text-muted">
+                {search.trim() ? '没有匹配的平台，可到下方手动输入网址。' : '暂无可用的平台信息，可手动输入网址登录。'}
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {guidePlatforms.map(({ provider, guide }) => {
+                  const active = selectedPlatformSlug === provider.slug;
+                  const record = passkeys.find((p) => p.platformSlug === provider.slug);
+                  return (
+                    <button
+                      key={provider.slug}
+                      type="button"
+                      onClick={() => {
+                        autoStartRef.current = false;
+                        setSelectedId(null);
+                        setSelectedPlatformSlug(provider.slug);
+                        setPlaybookIndex(0);
+                        setManualOpen(false);
+                        setKeyError(null);
+                      }}
+                      className={cn(
+                        'w-full rounded-lg border px-2.5 py-1.5 text-left transition-all',
+                        active
+                          ? 'border-ok/45 bg-ok/8 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]'
+                          : 'border-transparent bg-panel2/30 hover:border-line2 hover:bg-panel2/70',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="min-w-0 truncate text-[12px] leading-snug font-medium text-fg">
+                          {provider.name}
+                        </span>
+                        {record?.providerId ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 text-[9.5px] text-ok">
+                            <CheckCircle2 className="h-2.5 w-2.5" /> 已配置
+                          </span>
+                        ) : record?.hasKey ? (
+                          <span className="shrink-0 text-[9.5px] text-accent">已存 Key</span>
+                        ) : null}
+                      </div>
+                      {guide.badge ? (
+                        <span
+                          className={cn(
+                            'mt-1 inline-flex rounded px-1 py-0.5 text-[9.5px] font-medium',
+                            guide.tone === 'ok'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : guide.tone === 'violet'
+                                ? 'bg-violet-50 text-violet-700'
+                                : guide.tone === 'warn'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-blue-50 text-blue-700',
+                          )}
+                        >
+                          {guide.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+                {!search.trim() && providers.length > guidePlatforms.length ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPlatforms((v) => !v)}
+                    className="mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-md py-1 text-[10.5px] text-muted transition hover:bg-panel2 hover:text-accent"
+                  >
+                    {showAllPlatforms ? (
+                      <>
+                        <ChevronUp className="h-3 w-3" /> 收起，仅看推荐平台
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3 w-3" /> 查看全部 {providers.length} 个平台
+                      </>
+                    )}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </div>
 
           {/* 手动打开任意平台 */}
           <div className="mt-3 rounded-lg border border-line/80 bg-panel2/30 px-2.5 py-2">
@@ -1040,8 +1768,8 @@ export function ClaimPage() {
                   <ol className="mx-auto mt-4 max-w-sm space-y-2 text-left">
                     {[
                       { n: 1, title: '打开并登录平台', desc: '点一次按钮打开平台页面；登录状态自动保存，下次进入自动恢复上次页面' },
-                      { n: 2, title: '按指引创建 API Key', desc: '右侧直接给出步骤清单，不再逐步点确认；登录、验证码由你亲自完成' },
-                      { n: 3, title: '自动保存并导入供应商', desc: '页面出现 API Key 后自动加密保存、创建/更新供应商并同步本地网关' },
+                      { n: 2, title: '按指引创建 API Key', desc: '右侧直接给出登录与 API Key 创建步骤；很多平台注册即送免费额度，登录、验证码由你亲自完成' },
+                      { n: 3, title: '自动保存并导入供应商', desc: '页面出现 API Key 后自动加密保存、创建/更新供应商并同步本地网关；也可直接粘贴 Key' },
                     ].map((s) => (
                       <li key={s.n} className="flex items-start gap-2.5 rounded-lg border border-line bg-slate-50 px-3 py-2">
                         <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/12 text-[11px] font-semibold text-accent">
@@ -1058,8 +1786,13 @@ export function ClaimPage() {
                     <Button
                       variant="primary"
                       loading={starting}
-                      disabled={!selectedOffer}
-                      onClick={() => openSelected(!!activePlaybook)}
+                      disabled={!selectedOffer && !selectedPlatformProvider}
+                      onClick={() => {
+                        if (selectedOffer) openSelected(!!activePlaybook);
+                        else if (selectedPlatformProvider && selectedPlatformGuide) {
+                          void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide);
+                        }
+                      }}
                     >
                       <Sparkles className="h-3.5 w-3.5" /> 打开平台页面
                     </Button>
@@ -1067,11 +1800,25 @@ export function ClaimPage() {
                       <Button variant="ghost" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
                         <ExternalLink className="h-3.5 w-3.5" /> 先看活动原文
                       </Button>
+                    ) : selectedPlatformProvider && selectedPlatformGuide?.keyPageUrl ? (
+                      <Button
+                        variant="ghost"
+                        onClick={() =>
+                          void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide, true)
+                        }
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> 直接打开 API Key 页面
+                      </Button>
                     ) : null}
                   </div>
                   {selectedOffer ? (
                     <p className="mt-3 text-[11px] text-faint">
                       当前选中：{providerDisplayName(selectedOffer, providers)} · {selectedOffer.title}
+                    </p>
+                  ) : selectedPlatformProvider && selectedPlatformGuide ? (
+                    <p className="mt-3 text-[11px] text-faint">
+                      当前平台：{selectedPlatformProvider.name}
+                      {selectedPlatformGuide.badge ? ` · ${selectedPlatformGuide.badge}` : ''}
                     </p>
                   ) : null}
                 </div>
@@ -1400,273 +2147,55 @@ export function ClaimPage() {
               )}
             </div>
 
-            {/* API Key 与一键导入 */}
-            {keySlug ? (
+            {/* 平台登录指引：注册送免费额度、创建 Key 与自动配置步骤 */}
+            {selectedOfferGuide && !showGuideCard ? (
               <div className="border-b border-line px-4 py-3.5">
-                <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
-                    <KeyRound className="h-3.5 w-3.5 text-accent" /> API Key 与一键导入
+                    <Sparkles className="h-3.5 w-3.5 text-ok" /> 平台登录与 Key 配置指引
                   </span>
-                  {keyRecord ? (
-                    <Badge variant={KEY_STATUS_INFO[keyRecord.status].variant}>{KEY_STATUS_INFO[keyRecord.status].label}</Badge>
-                  ) : (
-                    <Badge variant="muted">未保存</Badge>
-                  )}
+                  {selectedOfferGuide.badge ? (
+                    <Badge variant={GUIDE_BADGE_VARIANT[selectedOfferGuide.tone]}>{selectedOfferGuide.badge}</Badge>
+                  ) : null}
                 </div>
-
-                {keyRecord ? (
-                  <>
-                    {keyExpired ? (
-                      <div className="rounded-xl border border-bad/35 bg-bad/8 p-3">
-                        <div className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-bad">
-                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>{keyRecord.statusMessage ?? '保存的 API Key 已过期或失效，请重新登录平台获取新的 Key。'}</span>
-                        </div>
-                        <Button
-                          variant="danger"
-                          className="mt-2.5 w-full"
-                          loading={starting}
-                          onClick={() => openSelected(!!activePlaybook)}
-                        >
-                          <LogIn className="h-4 w-4" /> 重新登录平台获取新 Key
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    <div className="space-y-1.5 rounded-xl border border-line bg-slate-50 px-3 py-2.5 text-[11.5px] text-muted">
-                      <div className="flex items-center justify-between gap-2">
-                        <span>已加密保存在本机的密钥{keyPlatformLabel ? `（${keyPlatformLabel}）` : ''}</span>
-                        <span className="font-mono font-medium text-fg">····{keyRecord.keyLast4 ?? '????'}</span>
-                      </div>
-                      {keyRecord.baseUrl ? (
-                        <div className="truncate font-mono text-[10.5px] text-faint">{keyRecord.baseUrl}</div>
-                      ) : (
-                        <div className="text-[11px] text-warn">
-                          该活动/平台未登记 API Base URL，无法一键导入；可到「供应商」页手动添加。
-                        </div>
-                      )}
-                      <div className="space-y-1 border-t border-line/70 pt-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-muted">模型 ID（{keyRecord.models.length}）</span>
-                          <button
-                            type="button"
-                            disabled={!keyRecord.hasKey || keyExpired || keyBusy !== null}
-                            onClick={() => void fetchPasskeyModels()}
-                            className="inline-flex items-center gap-1 text-[10.5px] font-medium text-accent transition hover:underline disabled:opacity-45"
-                          >
-                            {keyBusy === 'models' ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3 w-3" />
-                            )}
-                            自动获取模型 ID
-                          </button>
-                        </div>
-                        {keyRecord.models.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {keyRecord.models.slice(0, 10).map((id) => (
-                              <span
-                                key={id}
-                                className="max-w-full truncate rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-fg/80 ring-1 ring-line/70"
-                                title={id}
-                              >
-                                {id}
-                              </span>
-                            ))}
-                            {keyRecord.models.length > 10 ? (
-                              <span className="self-center text-[10px] text-faint">+{keyRecord.models.length - 10}</span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <div className="text-[10.5px] leading-relaxed text-faint">
-                            尚未获取模型 ID；一键导入时会自动调用平台 /models 接口获取，也可点击上方手动获取。
-                          </div>
-                        )}
-                        {keyRecord.modelsFetchedAt ? (
-                          <div className="text-[10px] text-faint">
-                            模型 ID 更新于 {formatRelativeTime(keyRecord.modelsFetchedAt)}
-                          </div>
-                        ) : null}
-                        {keyRecord.modelsError ? (
-                          <div className="text-[10.5px] leading-relaxed text-warn">模型获取提示：{keyRecord.modelsError}</div>
-                        ) : null}
-                      </div>
-                      {keyRecord.quotaInfo ? (
-                        <div className="space-y-0.5 border-t border-line/70 pt-1.5">
-                          {keyRecord.quotaInfo.remaining !== null ? (
-                            <div className="text-[11.5px] font-medium text-fg">
-                              剩余额度：{formatQuotaNumber(keyRecord.quotaInfo.remaining)}{' '}
-                              {keyRecord.quotaInfo.unit ?? keyRecord.quotaInfo.currency ?? ''}
-                              {keyRecord.quotaInfo.total !== null
-                                ? ` / ${formatQuotaNumber(keyRecord.quotaInfo.total)}`
-                                : ''}
-                              {keyRecord.quotaInfo.used !== null
-                                ? `（已用 ${formatQuotaNumber(keyRecord.quotaInfo.used)}）`
-                                : ''}
-                            </div>
-                          ) : null}
-                          {keyRecord.quotaInfo.message ? (
-                            <div className="text-[10.5px] leading-relaxed text-faint">{keyRecord.quotaInfo.message}</div>
-                          ) : null}
-                        </div>
-                      ) : keyRecord.statusMessage && !keyExpired ? (
-                        <div className="border-t border-line/70 pt-1.5 text-[10.5px] leading-relaxed text-faint">
-                          {keyRecord.statusMessage}
-                        </div>
-                      ) : null}
-                      {keyRecord.lastCheckedAt ? (
-                        <div className="text-[10px] text-faint">上次查询：{formatRelativeTime(keyRecord.lastCheckedAt)}</div>
-                      ) : null}
-                    </div>
-
-                    {keyImported ? (
-                      <div className="mt-2 rounded-lg border border-ok/35 bg-ok/8 px-3 py-2 text-[11.5px] leading-relaxed text-ok">
-                        已自动保存并导入供应商、同步到本地网关，现在可以在模型路由里选择该平台的免费模型了。
-                        <div className="mt-1.5 flex gap-2">
-                          <Button variant="secondary" size="sm" onClick={() => useUiStore.getState().setPage('providers')}>
-                            查看供应商
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => useUiStore.getState().setPage('routing')}>
-                            去模型路由
-                          </Button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="mt-2.5 space-y-2">
-                      <Button
-                        variant="primary"
-                        className="w-full"
-                        loading={keyBusy === 'import'}
-                        disabled={keyExpired || !importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || (keyBusy !== null && keyBusy !== 'import')}
-                        onClick={() => void importPasskey()}
-                        title={keyExpired ? '密钥已过期，请重新登录平台或更换 API Key' : undefined}
-                      >
-                        <Download className="h-4 w-4" /> {keyImported ? '更新供应商配置' : '一键导入到供应商'}
-                      </Button>
-                      <div className="flex gap-2">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="flex-1"
-                          loading={keyBusy === 'check'}
-                          disabled={!keyRecord.hasKey || (keyBusy !== null && keyBusy !== 'check')}
-                          onClick={() => void checkPasskey()}
-                        >
-                          <Gauge className="h-3 w-3" /> 查询剩余额度
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => setKeyEditOpen((v) => !v)}>
-                          {keyEditOpen ? '收起' : '更换 Key'}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {keyEditOpen ? (
-                      <div className="mt-2 flex gap-1.5">
-                        <Input
-                          ref={keyInputRef}
-                          type="password"
-                          value={keyInput}
-                          onChange={(e) => setKeyInput(e.target.value)}
-                          onPaste={(e) => {
-                            const pasted = e.clipboardData.getData('text').trim();
-                            if (pasted && looksLikePastedKey(pasted)) {
-                              e.preventDefault();
-                              setKeyInput(pasted);
-                              window.setTimeout(() => submitKey(pasted), 30);
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && keyInput.trim()) {
-                              e.preventDefault();
-                              submitKey();
-                            }
-                          }}
-                          placeholder="粘贴新的 API Key（回车保存）"
-                          className="h-8 flex-1 text-xs"
-                          autoComplete="off"
-                        />
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={keyBusy === 'save' || keyBusy === 'import'}
-                          disabled={!keyInput.trim() || keyBusy === 'import'}
-                          onClick={() => submitKey()}
-                        >
-                          保存
-                        </Button>
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => void removePasskey()}
-                      className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-bad"
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">{selectedOfferGuide.summary}</p>
+                <ol className="mt-2.5 space-y-1.5">
+                  {selectedOfferGuide.steps.map((step, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 rounded-lg border border-line/70 bg-slate-50 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-fg/85"
                     >
-                      <Trash2 className="h-3 w-3" /> 删除本地保存的密钥
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[11.5px] leading-relaxed text-muted">
-                      {hasSession
-                        ? '页面出现 API Key 时会自动保存并导入供应商；也可以直接粘贴到下方，粘贴后自动完成。'
-                        : '登录后页面出现 API Key 会自动保存并导入供应商；也可以粘贴 API Key 到下方。'}
-                    </p>
-                    <div className="mt-2.5">
-                      <Input
-                        ref={keyInputRef}
-                        type="password"
-                        value={keyInput}
-                        onChange={(e) => setKeyInput(e.target.value)}
-                        placeholder="粘贴平台 API Key（粘贴后自动保存并导入）"
-                        className="h-9 w-full text-xs"
-                        autoComplete="off"
-                        onPaste={(e) => {
-                          const pasted = e.clipboardData.getData('text').trim();
-                          if (pasted && looksLikePastedKey(pasted)) {
-                            e.preventDefault();
-                            setKeyInput(pasted);
-                            window.setTimeout(() => submitKey(pasted), 30);
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && keyInput.trim()) {
-                            e.preventDefault();
-                            submitKey();
-                          }
-                        }}
-                      />
-                    </div>
-                    <Button
-                      variant="primary"
-                      className="mt-2 w-full"
-                      loading={keyBusy === 'import' || keyBusy === 'save'}
-                      disabled={!keyInput.trim() || !importBaseUrl}
-                      onClick={() => submitKey()}
-                      title={importBaseUrl ? '保存密钥并创建供应商配置' : '缺少 API Base URL，无法一键导入'}
-                    >
-                      <Download className="h-4 w-4" /> 保存并一键导入供应商
-                    </Button>
-                    {!importBaseUrl ? (
-                      <div className="mt-2 space-y-1.5">
-                        <p className="text-[10.5px] leading-relaxed text-warn">
-                          该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。仍可先保存密钥：
-                        </p>
-                        <Button
-                          variant="secondary"
-                          className="w-full"
-                          loading={keyBusy === 'save'}
-                          disabled={!keyInput.trim()}
-                          onClick={() => submitKey()}
-                        >
-                          <KeyRound className="h-3.5 w-3.5" /> 仅保存 API Key
-                        </Button>
-                      </div>
-                    ) : null}
-                  </>
-                )}
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/12 text-[9.5px] font-semibold text-accent">
+                        {i + 1}
+                      </span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+                {selectedOfferGuide.tip ? (
+                  <p className="mt-2 rounded-lg bg-accent/6 px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-accent">
+                    {selectedOfferGuide.tip}
+                  </p>
+                ) : null}
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={starting}
+                    onClick={() => void openOfferKeyPage(selectedOfferGuide)}
+                  >
+                    <ExternalLink className="h-3 w-3" /> 打开 API Key 页面
+                  </Button>
+                  {session && selectedOffer.provider_slug && session.providerSlug === selectedOffer.provider_slug ? (
+                    <span className="inline-flex items-center gap-1 self-center text-[10.5px] text-ok">
+                      <CheckCircle2 className="h-3 w-3" /> 登录页已打开
+                    </span>
+                  ) : null}
+                </div>
               </div>
             ) : null}
+
+            {keyPanel}
 
             {/* 高级选项：默认收起，避免干扰主流程 */}
             <div className="px-4 py-3">
@@ -1887,12 +2416,202 @@ export function ClaimPage() {
               ) : null}
             </div>
           </>
+        ) : selectedPlatformProvider && selectedPlatformGuide ? (
+          <>
+            {/* 平台信息 + 三步进度 */}
+            <div className="border-b border-line px-4 py-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] text-faint">平台登录指引</div>
+                  <h3 className="mt-0.5 text-[13.5px] leading-snug font-semibold text-fg">
+                    {selectedPlatformProvider.name}
+                  </h3>
+                </div>
+                {selectedPlatformGuide.badge ? (
+                  <Badge variant={GUIDE_BADGE_VARIANT[selectedPlatformGuide.tone]}>{selectedPlatformGuide.badge}</Badge>
+                ) : (
+                  <Badge variant="outline">登录领取</Badge>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {selectedPlatformProvider.api_base_url ? (
+                  <Badge variant="outline">Base URL 已内置</Badge>
+                ) : (
+                  <Badge variant="warn">未登记 Base URL</Badge>
+                )}
+                {selectedPlatformProvider.protocol ? (
+                  <Badge variant="outline">{selectedPlatformProvider.protocol}</Badge>
+                ) : null}
+                {keyImported ? (
+                  <Badge variant="ok">已导入供应商</Badge>
+                ) : keySaved ? (
+                  <Badge variant="accent">已保存 Key</Badge>
+                ) : null}
+              </div>
+              <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted">{selectedPlatformGuide.summary}</p>
+
+              <ol className="mt-3 grid grid-cols-3 gap-1.5">
+                {[
+                  { n: 1, label: '打开平台', done: selectedPlatformSessionOpen, active: !selectedPlatformSessionOpen },
+                  {
+                    n: 2,
+                    label: '获取 Key',
+                    done: keySaved,
+                    active: selectedPlatformSessionOpen && !keySaved,
+                  },
+                  {
+                    n: 3,
+                    label: '自动导入',
+                    done: keyImported,
+                    active: selectedPlatformSessionOpen && keySaved && !keyImported,
+                  },
+                ].map((s) => (
+                  <li
+                    key={s.n}
+                    className={cn(
+                      'rounded-lg border px-2 py-1.5',
+                      s.done
+                        ? 'border-ok/35 bg-ok/8'
+                        : s.active
+                          ? 'border-accent/50 bg-accent/10'
+                          : 'border-line bg-slate-50',
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                      {s.done ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" />
+                      ) : (
+                        <span
+                          className={cn(
+                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px]',
+                            s.active ? 'bg-accent text-white' : 'bg-panel2 text-muted',
+                          )}
+                        >
+                          {s.n}
+                        </span>
+                      )}
+                      <span className={cn('truncate', s.done ? 'text-ok' : s.active ? 'text-accent' : 'text-muted')}>
+                        {s.label}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            {/* 打开平台 + 步骤指引 */}
+            <div className="space-y-3 border-b border-line px-4 py-3.5">
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  loading={starting}
+                  onClick={() => void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide)}
+                >
+                  <Sparkles className="h-4 w-4" /> 打开平台登录 / 控制台
+                </Button>
+                {selectedPlatformGuide.keyPageUrl ? (
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    loading={starting}
+                    onClick={() => void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide, true)}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> 直接打开 API Key 页面
+                  </Button>
+                ) : null}
+              </div>
+
+              {selectedPlatformGuide.tip ? (
+                <p className="rounded-lg bg-accent/6 px-2.5 py-2 font-mono text-[10.5px] leading-relaxed text-accent">
+                  {selectedPlatformGuide.tip}
+                </p>
+              ) : null}
+
+              <div className="rounded-xl border border-accent/35 bg-accent/6 p-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-accent">
+                  <ListChecks className="h-3.5 w-3.5" /> 按步骤操作即可
+                  <span className="ml-auto font-normal text-faint">{selectedPlatformGuide.steps.length} 步</span>
+                </div>
+                <ol className="mt-2.5 space-y-1.5">
+                  {selectedPlatformGuide.steps.map((step, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-fg/85 ring-1 ring-line/60"
+                    >
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/12 text-[9.5px] font-semibold text-accent">
+                        {i + 1}
+                      </span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-2.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10.5px] text-faint">
+                    {selectedPlatformSessionOpen ? (
+                      keyImported ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3 text-ok" /> 已自动导入供应商
+                        </>
+                      ) : keySaved ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3 text-ok" /> 已保存密钥，等待导入
+                        </>
+                      ) : (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin text-accent" /> 自动监听页面 API Key…
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <KeyRound className="h-3 w-3 text-faint" /> 打开页面后自动监听 API Key
+                      </>
+                    )}
+                  </span>
+                  {selectedPlatformSessionOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => void openPlatformGuide(selectedPlatformProvider, selectedPlatformGuide)}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted transition hover:text-accent"
+                    >
+                      <RotateCcw className="h-3 w-3" /> 回到控制台
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[10.5px] text-muted">
+                <div className="flex items-center justify-between gap-2">
+                  <span>API Base URL（自动配置）</span>
+                  <span
+                    className="min-w-0 truncate font-mono text-[10px] text-fg/80"
+                    title={selectedPlatformProvider.api_base_url ?? ''}
+                  >
+                    {selectedPlatformProvider.api_base_url || '未登记'}
+                  </span>
+                </div>
+                {selectedPlatformGuide.suggestedModels.length > 0 ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="shrink-0">推荐模型（自动兜底）</span>
+                    <span className="min-w-0 truncate text-right font-mono text-[10px] text-fg/80">
+                      {selectedPlatformGuide.suggestedModels.join(', ')}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="text-[10px] leading-relaxed text-faint">
+                  粘贴或检测到 API Key 后会加密保存、创建/更新供应商并同步本地网关；若自动获取模型 ID 失败，可在下方填写模型 ID 后更新配置。
+                </div>
+              </div>
+            </div>
+
+            {keyPanel}
+          </>
         ) : (
           <div className="flex h-full items-center justify-center p-5">
             <EmptyState
               icon={<KeyRound className="h-7 w-7" />}
-              title="选择一个活动开始领取"
-              description="从左侧列表选择免费额度活动，或手动打开平台登录页。"
+              title="选择一个活动或平台开始领取"
+              description="从左侧列表选择免费额度活动，或选择「平台登录指引」中的平台（如阿里云百炼注册送免费额度），也可以手动打开平台登录页。"
               className="border-0"
             />
           </div>

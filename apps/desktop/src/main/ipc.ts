@@ -20,6 +20,7 @@ import type { ClientConfigService } from './client-configs';
 import type { GatewayManager } from './gateway-manager';
 import type { IntelService } from './intel-service';
 import { fetchModelIds, mergeModelIds } from './model-catalog';
+import { recommendedModelsForPlatform } from '../shared/claim-guides';
 import type { PasskeyService } from './passkeys';
 import type { ProviderService } from './providers';
 import type { SettingsService } from './settings';
@@ -355,7 +356,7 @@ export function registerIpc(deps: IpcDeps): void {
       });
     }
     const baseModels = input.models && input.models.length > 0 ? input.models : (existing?.models ?? []);
-    const models = mergeModelIds(baseModels, fetched?.ok ? fetched.models : []);
+    const models = mergeModelIds(baseModels, recommendedModelsForPlatform(input.platformSlug), fetched?.ok ? fetched.models : []);
     const result = passkeys.importToProvider({ ...input, models }, providers);
     let record = result.record;
     if (fetched) {
