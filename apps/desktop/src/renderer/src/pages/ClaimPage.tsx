@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   CircleStop,
   Clock3,
@@ -25,7 +26,8 @@ import {
   ThumbsUp,
   X,
 } from 'lucide-react';
-import type { ClaimPlaybook, IntelProvider, Offer } from '@freetoken/core';
+import type { ClaimPlaybook, ClaimStep, IntelProvider, Offer } from '@freetoken/core';
+import { resolveClaimSteps } from '@freetoken/core';
 import type { ClaimSessionInfo, ClaimStepEvent } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/format';
@@ -110,6 +112,7 @@ export function ClaimPage() {
   const selectedOffer = useMemo(() => offers.find((o) => o.id === selectedId) ?? null, [offers, selectedId]);
   const selectedProvider = selectedOffer ? providers.find((p) => p.slug === selectedOffer.provider_slug) ?? null : null;
   const activePlaybook: ClaimPlaybook | null = selectedOffer?.claim_playbooks[playbookIndex] ?? null;
+  const playbookSteps = useMemo<ClaimStep[]>(() => resolveClaimSteps(activePlaybook), [activePlaybook]);
 
   const sendBounds = useCallback(() => {
     const el = containerRef.current;
@@ -221,8 +224,10 @@ export function ClaimPage() {
       qc.setQueryData(queryKeys.claimSession, info);
       setStepStates({});
       setManualOpen(false);
-      if (!input.playbook || input.playbook.steps.length === 0) {
+      if (!input.playbook || resolveClaimSteps(input.playbook).length === 0) {
         toast.info('已打开平台页面', '登录后按页面提示手动领取；遇到验证码/短信验证请手动完成');
+      } else {
+        toast.info('已打开平台登录页', '请先完成平台登录，然后点击右侧「我已登录，开始执行攻略」');
       }
     } catch (err) {
       toast.error('打开平台页面失败', err instanceof Error ? err.message : String(err));
@@ -250,10 +255,15 @@ export function ClaimPage() {
 
   const runPlaybook = async () => {
     if (!activePlaybook || !session) return;
+    const steps = resolveClaimSteps(activePlaybook);
+    if (steps.length === 0) {
+      toast.warn('该活动暂无可用攻略', '请按页面提示手动领取');
+      return;
+    }
     setStepStates({});
     setActing(true);
     try {
-      await api.claim.runPlaybook({ playbook: activePlaybook, variables: {} });
+      await api.claim.runPlaybook({ playbook: { ...activePlaybook, steps }, variables: {} });
     } catch (err) {
       toast.error('启动攻略失败', err instanceof Error ? err.message : String(err));
     } finally {
@@ -336,6 +346,11 @@ export function ClaimPage() {
   const isRunning = session?.status === 'running';
   const isFinished = session?.status === 'finished';
   const isError = session?.status === 'error';
+  const canRunOnSession =
+    hasSession &&
+    !!selectedOffer &&
+    (session?.offerId === selectedOffer.id ||
+      (session?.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
@@ -518,6 +533,24 @@ export function ClaimPage() {
           >
             <Home className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            disabled={!session}
+            onClick={() => void api.claim.scroll('left')}
+            className="rounded-md p-1.5 text-muted transition hover:bg-panel2 hover:text-fg disabled:opacity-30"
+            title="向左滑动页面"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            disabled={!session}
+            onClick={() => void api.claim.scroll('right')}
+            className="rounded-md p-1.5 text-muted transition hover:bg-panel2 hover:text-fg disabled:opacity-30"
+            title="向右滑动页面"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
           <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-slate-50 px-2.5">
             {session?.loading ? (
               <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
@@ -568,7 +601,7 @@ export function ClaimPage() {
                       disabled={!selectedOffer}
                       onClick={() => openSelected(!!activePlaybook)}
                     >
-                      <Sparkles className="h-3.5 w-3.5" /> {activePlaybook ? '打开页面并准备执行攻略' : '打开平台登录页面'}
+                      <Sparkles className="h-3.5 w-3.5" /> 打开平台登录页
                     </Button>
                     {selectedOffer?.source_url ? (
                       <Button variant="secondary" onClick={() => void api.app.openExternal(selectedOffer.source_url!)}>
@@ -625,7 +658,7 @@ export function ClaimPage() {
                   </span>
                 </>
               ) : (
-                <span>内嵌浏览器使用独立沙箱与持久化分区，关闭页面后登录状态仍会保留。</span>
+                <span>内嵌浏览器使用独立沙箱与持久化分区，关闭页面后登录状态仍会保留。页面支持左右按钮、鼠标横向拖动或 Shift+滚轮左右滑动。</span>
               )}
             </div>
             <span className="shrink-0">本地网关：{gatewayStatus?.running ? '运行中' : '未运行'}</span>
@@ -661,7 +694,7 @@ export function ClaimPage() {
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 <Button variant="primary" size="sm" loading={starting} onClick={() => openSelected(!!activePlaybook)}>
                   {hasSession ? <RotateCcw className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
-                  {hasSession && session?.offerId === selectedOffer.id ? '重新打开登录页' : activePlaybook ? '打开页面并按攻略执行' : '打开平台登录页'}
+                  {hasSession && session?.offerId === selectedOffer.id ? '重新打开平台登录页' : '打开平台登录页'}
                 </Button>
                 {selectedOffer.source_url ? (
                   <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal(selectedOffer.source_url!)}>
@@ -688,7 +721,7 @@ export function ClaimPage() {
                   >
                     {selectedOffer.claim_playbooks.map((pb, i) => (
                       <option key={pb.id ?? i} value={i}>
-                        {pb.platform || `攻略 ${i + 1}`}（{pb.steps.length} 步）
+                        {pb.platform || `攻略 ${i + 1}`}（{resolveClaimSteps(pb).length} 步）
                       </option>
                     ))}
                   </Select>
@@ -699,7 +732,7 @@ export function ClaimPage() {
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="violet">{playbookKindLabel(activePlaybook.kind)}</Badge>
-                    <span className="text-[11px] text-muted">{activePlaybook.steps.length} 步</span>
+                    <span className="text-[11px] text-muted">{playbookSteps.length} 步</span>
                     {activePlaybook.success_rate != null ? (
                       <span className="text-[11px] text-muted">· 成功率 {Math.round(activePlaybook.success_rate * 100)}%</span>
                     ) : null}
@@ -716,9 +749,16 @@ export function ClaimPage() {
                     </ul>
                   ) : null}
 
-                  {activePlaybook.steps.length > 0 ? (
+                  {hasSession && playbookSteps.length > 0 && !isRunning && !isWaitingHuman ? (
+                    <div className="rounded-lg border border-accent/30 bg-accent/6 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+                      <span className="font-medium text-fg">先登录，再执行：</span>
+                      请先在上方内置浏览器完成平台账号登录（含验证码/短信验证），登录成功后点击下方「我已登录，开始执行攻略」。
+                    </div>
+                  ) : null}
+
+                  {playbookSteps.length > 0 ? (
                     <ol className="space-y-1">
-                      {activePlaybook.steps.map((step, i) => {
+                      {playbookSteps.map((step, i) => {
                         const st = stepStates[i];
                         const isCurrent = session?.currentStep === i;
                         return (
@@ -775,9 +815,15 @@ export function ClaimPage() {
                   ) : null}
 
                   <div className="flex gap-2">
-                    {isRunning ? (
-                      <Button variant="secondary" size="sm" className="flex-1" onClick={() => void api.claim.navigate('stop')} title="停止加载页面（不会中断已执行的步骤）">
-                        <Square className="h-3 w-3" /> 停止加载
+                    {isRunning || isWaitingHuman ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => void api.claim.cancel().catch(() => undefined)}
+                        title="中止攻略执行（保持当前页面和登录状态）"
+                      >
+                        <Square className="h-3 w-3" /> 中止攻略
                       </Button>
                     ) : (
                       <Button
@@ -785,11 +831,16 @@ export function ClaimPage() {
                         size="sm"
                         className="flex-1"
                         loading={acting}
-                        disabled={!session || !hasSession || isRunning || activePlaybook.steps.length === 0}
+                        disabled={!canRunOnSession || playbookSteps.length === 0}
                         onClick={() => void runPlaybook()}
-                        title={!hasSession ? '请先打开平台登录页面' : '自动执行 click/fill/wait 等步骤；遇到 human 步骤会暂停等待你操作'}
+                        title={
+                          !hasSession
+                            ? '请先打开平台登录页并完成登录'
+                            : '请确认已登录平台账号，然后执行攻略；需要人工操作的步骤会暂停提示'
+                        }
                       >
-                        <Play className="h-3 w-3" /> {isFinished || isError ? '重新执行攻略' : '开始执行攻略'}
+                        <Play className="h-3 w-3" />{' '}
+                        {isFinished || isError ? '重新执行攻略' : '我已登录，开始执行攻略'}
                       </Button>
                     )}
                     {hasSession && isRunning ? (
@@ -806,7 +857,15 @@ export function ClaimPage() {
                       </Button>
                     ) : null}
                   </div>
-                  {!hasSession ? <p className="text-[10.5px] text-faint">先点击上方「打开页面…」按钮，页面就绪后再开始执行攻略。</p> : null}
+                  {!hasSession ? (
+                    <p className="text-[10.5px] text-faint">先点击上方「打开平台登录页」，完成登录后再执行攻略。</p>
+                  ) : canRunOnSession ? (
+                    <p className="text-[10.5px] text-faint">
+                      攻略有 {playbookSteps.length} 步：结构化步骤会自动执行，文字攻略会按步骤提示你操作，完成后点击「我已完成，继续」。
+                    </p>
+                  ) : (
+                    <p className="text-[10.5px] text-faint">当前内嵌页面不是所选活动的平台，请先为当前活动打开登录页。</p>
+                  )}
                 </div>
               ) : (
                 <p className="text-[11.5px] leading-relaxed text-muted">

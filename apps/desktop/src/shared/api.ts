@@ -328,7 +328,9 @@ export interface FreetokenAPI {
     start(input: ClaimStartInput, bounds: Rect): Promise<ClaimSessionInfo>;
     setBounds(rect: Rect): Promise<void>;
     navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void>;
+    scroll(direction: 'left' | 'right'): Promise<void>;
     continue(input?: { value?: string }): Promise<void>;
+    cancel(): Promise<void>;
     stop(): Promise<void>;
     runPlaybook(input: { playbook: ClaimPlaybook; variables?: Record<string, string> }): Promise<void>;
     logs(limit?: number): Promise<ClaimLogEntry[]>;

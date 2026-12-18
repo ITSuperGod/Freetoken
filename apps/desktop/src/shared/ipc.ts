@@ -44,6 +44,8 @@ export const IPC = {
   claimStart: 'claim:start',
   claimSetBounds: 'claim:set-bounds',
   claimNavigate: 'claim:navigate',
+  claimScroll: 'claim:scroll',
+  claimCancel: 'claim:cancel',
   claimContinue: 'claim:continue',
   claimStop: 'claim:stop',
   claimRunPlaybook: 'claim:run-playbook',

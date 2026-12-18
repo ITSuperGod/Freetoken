@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { session, shell, WebContentsView, type BrowserWindow } from 'electron';
 import type { ClaimPlaybook, ClaimStep } from '@freetoken/core';
+import { resolveClaimSteps } from '@freetoken/core';
 import type {
   ClaimExtractedValue,
   ClaimLogEntry,
@@ -40,6 +41,10 @@ export class ClaimService {
 
   sessionInfo(): ClaimSessionInfo | null {
     return this.state ? structuredClone(this.state) : null;
+  }
+
+  isRunning(): boolean {
+    return this.running;
   }
 
   private emit(step?: ClaimStateEvent['step']): void {
@@ -177,7 +182,7 @@ export class ClaimService {
       status: 'ready',
       playbookName: null,
       currentStep: null,
-      totalSteps: input.playbook?.steps.length ?? 0,
+      totalSteps: resolveClaimSteps(input.playbook).length,
       humanMessage: null,
       vars: {},
       extracted: [],
@@ -228,6 +233,9 @@ export class ClaimService {
     wc.on('will-navigate', (event, url) => {
       if (!/^https?:\/\//i.test(url)) event.preventDefault();
     });
+    wc.on('dom-ready', () => {
+      void this.installSwipeSupport();
+    });
 
     void wc.loadURL(startUrl).catch((err) => {
       if (this.state) {
@@ -263,6 +271,100 @@ export class ClaimService {
     if (this.lastBounds.width >= 20 && this.lastBounds.height >= 20) this.setBounds(this.lastBounds);
   }
 
+  /** 在内嵌页面注入左右拖动、Shift+滚轮横向滑动支持（每个页面只注入一次）。 */
+  private async installSwipeSupport(): Promise<void> {
+    if (!this.view) return;
+    const script = `(() => {
+      if (window.__ftSwipeInstalled) return;
+      window.__ftSwipeInstalled = true;
+      let dragging = false;
+      let moved = false;
+      let lastX = 0;
+      let lastY = 0;
+      let scrollTarget = null;
+      const interactive = 'input,textarea,select,option,button,a,[contenteditable="true"],[role="button"]';
+      const findScroller = (target) => {
+        let el = target instanceof Element ? target : null;
+        while (el && el !== document.body) {
+          const style = getComputedStyle(el);
+          if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 4) return el;
+          el = el.parentElement;
+        }
+        return document.scrollingElement || document.documentElement;
+      };
+      document.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' || e.button !== 0) return;
+        const target = e.target;
+        if (target instanceof Element && target.closest(interactive)) return;
+        dragging = true;
+        moved = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        scrollTarget = findScroller(target);
+      }, true);
+      document.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        if (!moved) {
+          if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+            dragging = false;
+            return;
+          }
+          if (Math.abs(dx) < 10) return;
+          moved = true;
+        }
+        if (e.cancelable) e.preventDefault();
+        if (scrollTarget && typeof scrollTarget.scrollBy === 'function') scrollTarget.scrollBy(-dx, 0);
+        else window.scrollBy(-dx, 0);
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }, true);
+      const finish = () => {
+        if (moved) {
+          const blocker = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+          };
+          window.addEventListener('click', blocker, { capture: true, once: true });
+          setTimeout(() => window.removeEventListener('click', blocker, true), 80);
+        }
+        dragging = false;
+        moved = false;
+        scrollTarget = null;
+      };
+      document.addEventListener('pointerup', finish, true);
+      document.addEventListener('pointercancel', finish, true);
+      window.addEventListener('wheel', (e) => {
+        if (e.ctrlKey) return;
+        const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        const shiftVertical = e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX);
+        if (!horizontal && !shiftVertical) return;
+        let el = e.target instanceof Element ? e.target : null;
+        let scroller = null;
+        while (el && el !== document.body) {
+          const style = getComputedStyle(el);
+          if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 2) {
+            scroller = el;
+            break;
+          }
+          el = el.parentElement;
+        }
+        if (!scroller) scroller = document.scrollingElement || document.documentElement;
+        const delta = shiftVertical ? e.deltaY : e.deltaX;
+        if (scroller && Math.abs(delta) > 0) {
+          scroller.scrollLeft += delta;
+          e.preventDefault();
+        }
+      }, { passive: false });
+    })()`;
+    try {
+      await this.view.webContents.executeJavaScript(script, true);
+    } catch {
+      // 页面尚未就绪或禁止注入时忽略，工具栏按钮仍可左右滑动
+    }
+  }
+
   async navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void> {
     const wc = this.view?.webContents;
     if (!wc || !this.state) return;
@@ -291,6 +393,40 @@ export class ClaimService {
     }
   }
 
+  /** 横向滑动内嵌页面（工具栏按钮调用）。优先滚动页码中心点的横向滚动容器。 */
+  async scroll(direction: 'left' | 'right'): Promise<void> {
+    const wc = this.view?.webContents;
+    if (!wc || !this.state) return;
+    const width = this.lastBounds.width >= 20 ? this.lastBounds.width : 800;
+    const delta = Math.max(180, Math.round(width * 0.65)) * (direction === 'left' ? -1 : 1);
+    try {
+      await wc.executeJavaScript(
+        `(() => {
+          const overflowX = (el) => {
+            if (!(el instanceof Element) || el === document.body) return false;
+            const style = getComputedStyle(el);
+            return /(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 2;
+          };
+          const candidates = [];
+          try { candidates.push(...document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2)); } catch {}
+          for (const start of candidates) {
+            let el = start;
+            while (el) {
+              if (overflowX(el)) { el.scrollBy({ left: ${delta}, behavior: 'smooth' }); return; }
+              el = el.parentElement;
+            }
+          }
+          const root = document.scrollingElement || document.documentElement;
+          root.scrollBy({ left: ${delta}, behavior: 'smooth' });
+          window.scrollBy({ left: ${delta}, behavior: 'smooth' });
+        })()`,
+        true,
+      );
+    } catch {
+      // ignore
+    }
+  }
+
   async continue(input?: { value?: string }): Promise<void> {
     if (!this.humanResolver || !this.state) return;
     const resolve = this.humanResolver;
@@ -303,6 +439,25 @@ export class ClaimService {
 
   async stop(): Promise<void> {
     this.destroyView(true);
+  }
+
+  /** 中止当前正在执行的攻略（保持页面和登录会话不变）。 */
+  cancelPlaybook(): void {
+    if (!this.state) return;
+    this.cancelRequested = true;
+    if (this.humanResolver) {
+      const resolve = this.humanResolver;
+      this.humanResolver = null;
+      resolve(undefined);
+    }
+    if (this.state.status === 'waiting_human' || this.state.status === 'running') {
+      this.state.status = 'ready';
+    }
+    this.state.humanMessage = null;
+    this.state.currentStep = null;
+    this.state.error = null;
+    this.log('warn', '已中止攻略执行');
+    this.emit();
   }
 
   private async exec<T>(script: string): Promise<T> {
@@ -446,31 +601,38 @@ export class ClaimService {
     if (!this.view || !this.state) throw new Error('请先打开平台登录页面');
     if (this.running) throw new Error('已有领取流程正在执行');
     const playbook = input.playbook;
-    if (!playbook || !Array.isArray(playbook.steps) || playbook.steps.length === 0) {
+    const steps = resolveClaimSteps(playbook);
+    if (!playbook || steps.length === 0) {
       throw new Error('该活动没有可执行的领取步骤，请按攻略手动操作');
     }
     this.running = true;
     this.cancelRequested = false;
     const state = this.state;
     state.playbookName = playbook.platform || '领取攻略';
-    state.totalSteps = playbook.steps.length;
+    state.totalSteps = steps.length;
     state.status = 'running';
     state.error = null;
     state.humanMessage = null;
     state.extracted = [];
     Object.assign(state.vars, input.variables ?? {});
-    this.log('info', `开始执行领取攻略：${state.playbookName}（${playbook.steps.length} 步）`);
+    this.log(
+      'info',
+      playbook.steps.length > 0
+        ? `开始执行领取攻略：${state.playbookName}（${steps.length} 步）`
+        : `开始按攻略操作：${state.playbookName}（${steps.length} 条攻略）`,
+    );
     this.emit();
 
     let failed = false;
-    for (let i = 0; i < playbook.steps.length; i++) {
-      const step = playbook.steps[i]!;
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i]!;
       if (this.cancelRequested) break;
       state.currentStep = i;
-      this.log('info', `[${i + 1}/${playbook.steps.length}] ${step.action}${step.selector ? ` ${step.selector}` : ''}`);
+      this.log('info', `[${i + 1}/${steps.length}] ${step.action}${step.selector ? ` ${step.selector}` : ''}`);
       this.emit({ index: i, action: step.action, status: 'running' });
       try {
         await this.runStep(step, i);
+        if (this.cancelRequested || !this.state) break;
         state.status = 'running';
         state.humanMessage = null;
         this.emit({ index: i, action: step.action, status: 'ok' });
@@ -490,7 +652,10 @@ export class ClaimService {
 
     if (this.view && this.state) {
       this.state.currentStep = null;
-      if (!failed && !this.cancelRequested) {
+      if (this.cancelRequested) {
+        this.state.status = 'ready';
+        this.state.humanMessage = null;
+      } else if (!failed) {
         this.state.status = 'finished';
         this.log('info', '领取流程执行完毕，请检查页面结果后再点击「领取成功」上报');
       }

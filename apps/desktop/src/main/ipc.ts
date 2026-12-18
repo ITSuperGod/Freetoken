@@ -216,21 +216,38 @@ export function registerIpc(deps: IpcDeps): void {
     }
     await claim.navigate(action);
   });
+  handle(IPC.claimScroll, async (direction: unknown) => {
+    if (direction !== 'left' && direction !== 'right') throw new Error('未知的滑动方向');
+    await claim.scroll(direction);
+  });
   handle(IPC.claimContinue, async (input?: { value?: string }) => {
     await claim.continue({ value: typeof input?.value === 'string' ? input.value : undefined });
+  });
+  handle(IPC.claimCancel, async () => {
+    claim.cancelPlaybook();
   });
   handle(IPC.claimStop, async () => {
     await claim.stop();
   });
-  handle(IPC.claimRunPlaybook, async (input: { playbook?: { platform?: string; steps?: unknown[] }; variables?: Record<string, string> }) => {
-    if (!input || !input.playbook || !Array.isArray(input.playbook.steps)) throw new Error('缺少领取步骤');
-    // 异步执行，不阻塞 IPC 调用；进度通过 claim:event 推送
-    void claim
-      .runPlaybook({
-        playbook: input.playbook as never,
-        variables: input.variables && typeof input.variables === 'object' ? input.variables : {},
-      })
-      .catch(() => undefined);
-  });
+  handle(
+    IPC.claimRunPlaybook,
+    async (input: { playbook?: { platform?: string; steps?: unknown[]; guide?: string[] }; variables?: Record<string, string> }) => {
+      if (!input || !input.playbook) throw new Error('缺少领取攻略');
+      const steps = Array.isArray(input.playbook.steps) ? input.playbook.steps : [];
+      const guide = Array.isArray(input.playbook.guide) ? input.playbook.guide : [];
+      if (steps.length === 0 && guide.length === 0) throw new Error('该活动没有可执行的领取步骤');
+      if (!claim.sessionInfo()) throw new Error('请先打开平台登录页面并完成登录');
+      if (claim.isRunning()) throw new Error('已有领取流程正在执行');
+      // 异步执行，不阻塞 IPC 调用；进度通过 claim:event 推送
+      void claim
+        .runPlaybook({
+          playbook: input.playbook as never,
+          variables: input.variables && typeof input.variables === 'object' ? input.variables : {},
+        })
+        .catch((err) => {
+          console.warn('[claim] runPlaybook failed:', err instanceof Error ? err.message : err);
+        });
+    },
+  );
   handle(IPC.claimLogs, async (limit: unknown) => claim.claimLogs(Number.isFinite(Number(limit)) ? Number(limit) : 50));
 }

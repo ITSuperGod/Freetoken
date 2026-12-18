@@ -200,6 +200,21 @@ export type Candidate = z.infer<typeof candidateSchema>;
 export type AnalyzedSubmission = z.infer<typeof submissionSchema>;
 export type AnalyzeResponse = z.infer<typeof analyzeResponseSchema>;
 
+/**
+ * 把领取攻略转换成可执行步骤：
+ * - 有结构化 steps 时直接使用；
+ * - 只有文字 guide（模型抽取的常见情况）时，把每条说明转换为等待用户确认的人工步骤；
+ * - 返回空数组表示该攻略无法执行。
+ */
+export function resolveClaimSteps(playbook: Pick<ClaimPlaybook, 'steps' | 'guide'> | null | undefined): ClaimStep[] {
+  if (!playbook) return [];
+  if (Array.isArray(playbook.steps) && playbook.steps.length > 0) return playbook.steps;
+  return (playbook.guide ?? [])
+    .map((line) => String(line ?? '').trim())
+    .filter((line) => line !== '')
+    .map((value) => ({ action: 'human' as const, value }));
+}
+
 export function parseSnapshot(raw: unknown): IntelSnapshot {
   return snapshotSchema.parse(raw);
 }
