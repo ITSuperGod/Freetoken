@@ -95,19 +95,34 @@ export class AppDatabase {
 
   static async open(userDataDir: string): Promise<AppDatabase> {
     fs.mkdirSync(userDataDir, { recursive: true });
-    const dbPath = path.join(userDataDir, 'freetoken.sqlite');
+    const dbPath = path.join(userDataDir, 'ftoken.sqlite');
+    const legacyDbPath = path.join(userDataDir, 'freetoken.sqlite');
+    // 兼容旧版数据库文件名：首次升级时自动迁移为 ftoken.sqlite
+    if (!fs.existsSync(dbPath) && fs.existsSync(legacyDbPath)) {
+      try {
+        fs.renameSync(legacyDbPath, dbPath);
+      } catch {
+        try {
+          fs.copyFileSync(legacyDbPath, dbPath);
+          fs.rmSync(legacyDbPath, { force: true });
+        } catch {
+          // 迁移失败时继续按旧数据库名打开，避免丢失数据
+        }
+      }
+    }
+    const activeDbPath = fs.existsSync(dbPath) ? dbPath : fs.existsSync(legacyDbPath) ? legacyDbPath : dbPath;
     const SQL: SqlJsStatic = await initSqlJs({
       locateFile: (file: string) => require.resolve(`sql.js/dist/${file}`),
     });
     let db: Database;
-    if (fs.existsSync(dbPath)) {
+    if (fs.existsSync(activeDbPath)) {
       try {
-        db = new SQL.Database(fs.readFileSync(dbPath));
+        db = new SQL.Database(fs.readFileSync(activeDbPath));
       } catch (err) {
         // 数据库文件损坏时保留现场并从空库启动，避免应用无法打开
-        const backup = `${dbPath}.corrupt-${Date.now()}`;
+        const backup = `${activeDbPath}.corrupt-${Date.now()}`;
         try {
-          fs.copyFileSync(dbPath, backup);
+          fs.copyFileSync(activeDbPath, backup);
         } catch {
           // ignore
         }
@@ -117,7 +132,7 @@ export class AppDatabase {
     } else {
       db = new SQL.Database();
     }
-    const store = new AppDatabase(db, dbPath);
+    const store = new AppDatabase(db, activeDbPath);
     store.db.run(SCHEMA);
     store.dirty = true;
     store.flush();

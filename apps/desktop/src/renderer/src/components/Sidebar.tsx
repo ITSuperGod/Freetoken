@@ -7,11 +7,11 @@ import {
   Route,
   Server,
   Settings,
-  Sparkles,
 } from 'lucide-react';
 import { api, queryKeys } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useUiStore, type PageId } from '@/stores/ui';
+import logoUrl from '@/assets/logo.png';
 
 interface NavItem {
   id: PageId;
@@ -66,11 +66,11 @@ export function Sidebar() {
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-line bg-white">
       <div className="flex items-center gap-2.5 px-4 pt-5 pb-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 shadow-sm shadow-blue-600/25">
-          <Sparkles className="h-[18px] w-[18px] text-white" />
+        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl shadow-sm shadow-blue-900/25 ring-1 ring-blue-900/10">
+          <img src={logoUrl} alt="Ftoken" className="h-full w-full object-cover" draggable={false} />
         </div>
         <div className="leading-tight">
-          <div className="text-[15px] font-bold tracking-tight text-slate-900">FreeToken</div>
+          <div className="text-[15px] font-bold tracking-tight text-slate-900">Ftoken</div>
           <div className="text-[10.5px] tracking-wide text-slate-400">Token 用量 · 智能路由</div>
         </div>
       </div>
@@ -146,7 +146,7 @@ export function Sidebar() {
             <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">更新</span>
           </button>
         ) : null}
-        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.1.0'} · 本地数据</div>
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.2.0'} · 本地数据</div>
       </div>
     </aside>
   );

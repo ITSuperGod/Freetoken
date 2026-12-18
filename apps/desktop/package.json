@@ -2,8 +2,8 @@
   "name": "@freetoken/desktop",
   "version": "0.2.0",
   "private": true,
-  "description": "FreeToken Desktop — 免费大模型额度情报、CC Switch 配置管理、本地智能路由网关",
-  "author": "FreeToken",
+  "description": "Ftoken Desktop — 免费大模型额度情报、CC Switch 配置管理、本地智能路由网关",
+  "author": "Ftoken",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",

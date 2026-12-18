@@ -1,6 +1,6 @@
-# FreeToken Desktop 使用说明
+# Ftoken Desktop 使用说明
 
-FreeToken Desktop 是一个 Electron 桌面端，把四件事放在一个窗口里完成：
+Ftoken Desktop 是一个 Electron 桌面端，把四件事放在一个窗口里完成：
 
 1. **免费额度情报**：同步自建 PHP 后端（或离线使用内置快照）的免费大模型 Token 活动、免费模型与平台信息，支持提交活动链接分析。
 2. **登录领取**：内嵌浏览器按平台持久化登录态并自动恢复上次页面；页面出现 API Key 时自动加密保存并导入供应商、同步本地网关；登录、短信/邮箱验证、人机验证仍由你手动完成。
@@ -40,7 +40,7 @@ pnpm lint           # ESLint
 pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/desktop/release
 ```
 
-> 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `FreeToken-Setup-<version>-x64.exe`。尚未配置应用图标（使用 Electron 默认图标），也未配置代码签名。
+> 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `Ftoken-Setup-<version>-x64.exe`。应用图标使用 `apps/desktop/build/icon.ico` 与 `icon.png`（由设计标志生成），未配置代码签名。
 
 情报服务地址由客户端内置写死（`apps/desktop/src/shared/config.ts`），不是用户配置项，也不在界面中展示；后端仅管理员可通过独立后台（密码登录）访问。后端不可达时情报、路由、客户端配置仍可离线使用。
 
@@ -85,7 +85,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 - 写入前显示差异预览（未保存变更），采用「临时文件 + rename」原子写入。
 - 原文件存在时先备份为 `<file>.freetoken-<时间戳>.bak`；重复写入内容未变化时不会产生新备份。
 - 原文件 JSON / TOML 解析失败时拒绝覆盖并报错，原文件保持不变。
-- 「移除 FreeToken 配置」只删除本工具写入的字段，不影响其它配置。
+- 「移除 Ftoken 配置」只删除本工具写入的字段，不影响其它配置。
 
 ### 模型路由与本地网关
 
@@ -146,7 +146,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 ## 数据与安全
 
-- 数据目录：Windows 为 `%APPDATA%\FreeToken`，macOS 为 `~/Library/Application Support/FreeToken`。核心数据库 `freetoken.sqlite`（sql.js WASM，内存运行、事务后原子写盘 `tmp + rename`，损坏时自动备份并以空库启动）。
+- 数据目录：Windows 为 `%APPDATA%\Ftoken`，macOS 为 `~/Library/Application Support/Ftoken`。从旧版 `FreeToken` 升级时会自动复制旧数据目录并迁移数据库文件名。核心数据库 `ftoken.sqlite`（sql.js WASM，内存运行、事务后原子写盘 `tmp + rename`，损坏时自动备份并以空库启动）。
 - 本地数据库存有：设置、加密后的密钥（供应商 API Key 与平台密钥）、供应商与模型、自定义别名、用量记录、运行状态与冷却、情报快照/事件缓存、分析提交缓存、待补报队列、领取日志、平台密钥元数据。
 - 网关只监听 `127.0.0.1`，所有 `/v1/*` 与 `/healthz` 之外的业务接口都校验本地 Token。
 - 情报后端只接收链接分析请求与匿名领取成功/失败上报（平台、offer id、错误码、版本号等），不包含任何 API Key、Cookie 或对话内容。
@@ -171,12 +171,12 @@ php backend/tests/run.php
 - **客户端连接 401**：确认客户端配置里的 Token 与「设置 → 本地网关」当前 Token 一致（重新生成 Token 后需要重新写入客户端配置）。
 - **免费模式报 `free_exhausted`**：所有免费模型都在冷却或额度耗尽，免费模式不会回退到付费模型；等待重置或到「模型路由 → 目标运行状态」手动重置 / 修正额度，或切到普通模式。
 - **客户端配置被手动改过**：在「客户端配置」页重新预览并写入即可，旧文件仍保留在 `.freetoken-*.bak` 备份中。
-- **应用图标**：把 `.ico` 放到 `apps/desktop/build/icon.ico` 后重新打包即可替换默认 Electron 图标。
-- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.2.0`）并上传 `FreeToken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
+- **应用图标**：桌面端侧边栏、窗口、安装包与快捷方式均使用 Ftoken 标志；构建资源为 `apps/desktop/build/icon.ico` / `icon.png`，替换后重新打包即可。
+- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.2.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
 
 ## 发布新版本
 
 1. 修改 `apps/desktop/package.json` 的 `version`（例如 `0.2.0`），提交并推送代码。
-2. 打包 Windows 安装包：`pnpm --filter @freetoken/desktop package:win`，产物在 `apps/desktop/release/FreeToken-Setup-<version>-x64.exe`。
+2. 打包 Windows 安装包：`pnpm --filter @freetoken/desktop package:win`，产物在 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
 3. 在 GitHub 仓库 `ITSuperGod/Freetoken` 创建 Release，tag 填 `v<version>`，上传安装包并填写更新说明。
 4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示下载。

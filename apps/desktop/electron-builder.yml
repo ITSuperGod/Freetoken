@@ -1,6 +1,6 @@
-appId: com.freetoken.desktop
-productName: FreeToken
-copyright: Copyright © 2026 FreeToken
+appId: com.ftoken.desktop
+productName: Ftoken
+copyright: Copyright © 2026 Ftoken
 
 directories:
   output: release
@@ -13,6 +13,8 @@ files:
 extraResources:
   - from: resources/intel-snapshot.json
     to: intel-snapshot.json
+  - from: build/icon.ico
+    to: icon.ico
 
 asar: true
 npmRebuild: false
@@ -23,7 +25,8 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: FreeToken-Setup-${version}-${arch}.${ext}
+  icon: build/icon.ico
+  artifactName: Ftoken-Setup-${version}-${arch}.${ext}
 
 nsis:
   oneClick: false
@@ -31,7 +34,9 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: FreeToken
+  shortcutName: Ftoken
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
   deleteAppDataOnUninstall: false
 
 publish: null

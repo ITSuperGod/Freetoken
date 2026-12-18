@@ -79,7 +79,7 @@ export function buildOpencodeProvider(input: OpencodeBuildInput) {
   }
   return {
     npm: '@ai-sdk/openai-compatible',
-    name: 'FreeToken',
+    name: 'Ftoken',
     options: {
       baseURL: `${baseUrl}/v1`,
       apiKey: input.token,
@@ -162,7 +162,7 @@ export function buildCodexConfig(existing: unknown, input: CodexBuildInput): Rec
   const base = isPlainObject(existing) ? structuredClone(existing) : {};
   const providers = isPlainObject(base.model_providers) ? { ...(base.model_providers as Record<string, unknown>) } : {};
   providers[providerKey] = {
-    name: 'FreeToken',
+    name: 'Ftoken',
     base_url: `${normalizeGatewayBaseUrl(input.gatewayBaseUrl)}/v1`,
     wire_api: 'chat',
     experimental_bearer_token: input.token,

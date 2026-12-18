@@ -698,6 +698,6 @@ describe('probe and health', () => {
     const res = await app.request('/healthz');
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ ok: true, name: 'freetoken-gateway', mode: 'free' });
+    expect(body).toMatchObject({ ok: true, name: 'ftoken-gateway', mode: 'free' });
   });
 });

@@ -1,4 +1,4 @@
-# FreeToken Intel 后端部署（宝塔面板）
+# Ftoken Intel 后端部署（宝塔面板）
 
 后端是**零依赖的纯 PHP 单目录程序**：不需要 Composer、Laravel、MySQL、Redis、Supervisor、Node 或 Chromium。
 所有数据保存在 `backend/data/` 下的 JSON 文件里，**没有数据库、没有迁移、没有队列**。

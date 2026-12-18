@@ -1,4 +1,4 @@
-# FreeToken
+# Ftoken
 
 免费大模型额度情报 + 登录领取 + CC Switch 配置管理 + 本地智能路由网关。
 
@@ -24,7 +24,7 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-bu
 pnpm --filter @freetoken/desktop package:win
 ```
 
-安装包输出到 `apps/desktop/release/FreeToken-Setup-<version>-x64.exe`。
+安装包输出到 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
 
 ## 核心能力
 
@@ -38,7 +38,7 @@ pnpm --filter @freetoken/desktop package:win
 
 ## 数据与安全
 
-- 桌面端数据保存在 `%APPDATA%\FreeToken\freetoken.sqlite`（macOS 为 `~/Library/Application Support/FreeToken`）；供应商 API Key 通过系统安全存储（DPAPI / Keychain）加密保存。
+- 桌面端数据保存在 `%APPDATA%\Ftoken\ftoken.sqlite`（macOS 为 `~/Library/Application Support/Ftoken`）；供应商 API Key 通过系统安全存储（DPAPI / Keychain）加密保存。
 - 本地网关 Token 首次启动生成（`ft-local-` + 36 位十六进制），所有 `/v1/*` 请求都必须携带。
 - 后端写接口使用 `INTEL_API_KEY` 鉴权；上报只包含平台、结果与错误码，不含任何凭证或对话内容。
 

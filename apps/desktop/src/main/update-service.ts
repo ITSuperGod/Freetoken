@@ -258,7 +258,7 @@ export class UpdateService {
       const url = this.opts.apiUrl ?? `${RELEASES_API_URL}?per_page=30`;
       const headers: Record<string, string> = {
         Accept: 'application/vnd.github+json',
-        'User-Agent': `FreeToken-Desktop/${this.opts.currentVersion}`,
+        'User-Agent': `Ftoken-Desktop/${this.opts.currentVersion}`,
       };
       if (process.env['GITHUB_TOKEN']) headers.Authorization = `Bearer ${process.env['GITHUB_TOKEN']}`;
       const res = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });

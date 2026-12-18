@@ -136,7 +136,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
   app.get('/healthz', () =>
     jsonResponse({
       ok: true,
-      name: 'freetoken-gateway',
+      name: 'ftoken-gateway',
       version: GATEWAY_VERSION,
       mode: runtime.config().mode,
       started_at: runtime.startedAt,
@@ -145,7 +145,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
 
   app.get('/', () =>
     jsonResponse({
-      name: 'FreeToken Local Gateway',
+      name: 'Ftoken Local Gateway',
       version: GATEWAY_VERSION,
       endpoints: [
         'GET /v1/models',
@@ -158,13 +158,13 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
   );
 
   app.get('/v1/models', (c) => {
-    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 FreeToken 本地网关 Token');
+    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 Ftoken 本地网关 Token');
     const models = runtime.listModels();
     return jsonResponse({ object: 'list', data: models });
   });
 
   app.post('/v1/chat/completions', async (c) => {
-    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 FreeToken 本地网关 Token');
+    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 Ftoken 本地网关 Token');
     const body = await readJsonBody(c);
     if (!body) return openaiError(400, '请求体必须是 JSON 对象', 'invalid_json');
     const sessionKey = c.req.header('x-session-id') ?? undefined;
@@ -182,7 +182,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
   });
 
   app.post('/v1/messages/count_tokens', async (c) => {
-    if (!authCheck(runtime, c)) return anthropicError(401, '无效的 API Key：请使用 FreeToken 本地网关 Token');
+    if (!authCheck(runtime, c)) return anthropicError(401, '无效的 API Key：请使用 Ftoken 本地网关 Token');
     const body = await readJsonBody(c);
     if (!body) return anthropicError(400, '请求体必须是 JSON 对象');
     const tokens = estimateTextTokens(JSON.stringify({ system: body.system, messages: body.messages, tools: body.tools }));
@@ -190,7 +190,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
   });
 
   app.post('/v1/messages', async (c) => {
-    if (!authCheck(runtime, c)) return anthropicError(401, '无效的 API Key：请使用 FreeToken 本地网关 Token');
+    if (!authCheck(runtime, c)) return anthropicError(401, '无效的 API Key：请使用 Ftoken 本地网关 Token');
     const raw = await readJsonBody(c);
     if (!raw) return anthropicError(400, '请求体必须是 JSON 对象');
     const req = raw as AnthropicRequest;
@@ -262,7 +262,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
   });
 
   app.post('/v1/responses', async (c) => {
-    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 FreeToken 本地网关 Token');
+    if (!authCheck(runtime, c)) return openaiError(401, '无效的 API Key：请使用 Ftoken 本地网关 Token');
     const raw = await readJsonBody(c);
     if (!raw) return openaiError(400, '请求体必须是 JSON 对象', 'invalid_json');
     const req = raw as ResponsesRequest;

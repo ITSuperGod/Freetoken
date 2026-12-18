@@ -75,37 +75,37 @@ export interface VirtualModelInfo {
 export const BUILTIN_VIRTUAL_MODELS: VirtualModelInfo[] = [
   {
     id: 'ft-auto',
-    name: 'FreeToken Auto',
+    name: 'Ftoken Auto',
     description: '跟随当前模式：普通模式按供应商顺序，免费模式自动切换免费模型',
     builtin: true,
   },
   {
     id: 'ft-free',
-    name: 'FreeToken Free',
+    name: 'Ftoken Free',
     description: '始终只使用免费模型，额度耗尽/限流自动切换到下一个免费模型，不回退到付费',
     builtin: true,
   },
   {
     id: 'ft-normal',
-    name: 'FreeToken Normal',
+    name: 'Ftoken Normal',
     description: '始终按供应商优先级顺序使用所有已启用模型',
     builtin: true,
   },
   {
     id: 'ft-fast',
-    name: 'FreeToken Fast',
+    name: 'Ftoken Fast',
     description: '只使用打了 fast 标签的模型，按优先级路由',
     builtin: true,
   },
   {
     id: 'ft-smart',
-    name: 'FreeToken Smart',
+    name: 'Ftoken Smart',
     description: '只使用打了 smart 标签的模型，按优先级路由',
     builtin: true,
   },
   {
     id: 'ft-reasoning',
-    name: 'FreeToken Reasoning',
+    name: 'Ftoken Reasoning',
     description: '只使用打了 reasoning 标签的模型，按优先级路由',
     builtin: true,
   },

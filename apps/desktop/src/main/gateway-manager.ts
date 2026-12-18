@@ -170,7 +170,7 @@ export class GatewayManager {
     let child: UtilityProcess;
     try {
       child = utilityProcess.fork(this.gatewayEntryPath, [], {
-        serviceName: 'FreeToken Gateway',
+        serviceName: 'Ftoken Gateway',
         stdio: 'pipe',
         env: { ...process.env },
       });

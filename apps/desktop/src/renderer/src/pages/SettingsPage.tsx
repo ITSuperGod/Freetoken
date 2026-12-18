@@ -199,7 +199,7 @@ export function SettingsPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-fg">设置</h1>
           <p className="mt-1 text-xs text-muted">
-            FreeToken 桌面端会自动从官方情报服务同步免费额度情报；本地路由、供应商与客户端配置完全离线可用。
+            Ftoken 桌面端会自动从官方情报服务同步免费额度情报；本地路由、供应商与客户端配置完全离线可用。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -218,7 +218,7 @@ export function SettingsPage() {
               <Globe className="h-4 w-4 text-accent" /> 情报服务
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              免费额度情报由 FreeToken 官方后端自动收集与更新，桌面端自动同步，无需手动配置。
+              免费额度情报由 Ftoken 官方后端自动收集与更新，桌面端自动同步，无需手动配置。
             </p>
           </div>
           <Badge variant={intelState?.source === 'remote' ? 'ok' : intelState?.error ? 'warn' : 'muted'}>
@@ -227,7 +227,7 @@ export function SettingsPage() {
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs text-muted">
-            免费额度情报由 FreeToken 官方情报服务统一收集与更新，桌面端会自动同步；该服务仅管理员可管理，客户端不展示其地址。
+            免费额度情报由 Ftoken 官方情报服务统一收集与更新，桌面端会自动同步；该服务仅管理员可管理，客户端不展示其地址。
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" loading={testing} onClick={() => void testBackend()}>
@@ -366,7 +366,7 @@ export function SettingsPage() {
               从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次，发现新版本会弹窗提示，下载后运行安装包即可覆盖升级。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.1.0'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.2.0'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -493,7 +493,7 @@ export function SettingsPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
               <span>
-                FreeToken Desktop v{info?.version ?? '0.1.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
+                Ftoken v{info?.version ?? '0.2.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
               </span>
               <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal('https://opencode.ai/docs/config/')}>
                 <ExternalLink className="h-3 w-3" /> OpenCode 配置文档

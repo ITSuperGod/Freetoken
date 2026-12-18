@@ -12,7 +12,7 @@ import { jsonResponse, openTestDb, type TestDb } from './helpers';
 function release(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     tag_name: 'v0.2.0',
-    name: 'FreeToken v0.2.0',
+    name: 'Ftoken v0.2.0',
     body: '## 更新\n- 自动检查 GitHub Release',
     html_url: 'https://github.com/ITSuperGod/Freetoken/releases/tag/v0.2.0',
     published_at: '2026-12-18T08:00:00Z',
@@ -20,9 +20,9 @@ function release(overrides: Record<string, unknown> = {}): Record<string, unknow
     prerelease: false,
     assets: [
       {
-        name: 'FreeToken-Setup-0.2.0-x64.exe',
+        name: 'Ftoken-Setup-0.2.0-x64.exe',
         size: 134_000_000,
-        browser_download_url: 'https://github.com/ITSuperGod/Freetoken/releases/download/v0.2.0/FreeToken-Setup-0.2.0-x64.exe',
+        browser_download_url: 'https://github.com/ITSuperGod/Freetoken/releases/download/v0.2.0/Ftoken-Setup-0.2.0-x64.exe',
       },
     ],
     ...overrides,
@@ -50,8 +50,8 @@ describe('update-service helpers', () => {
     const parsed = parseRelease(release());
     expect(parsed).not.toBeNull();
     expect(parsed?.version).toBe('0.2.0');
-    expect(parsed?.recommendedAsset?.name).toBe('FreeToken-Setup-0.2.0-x64.exe');
-    expect(parsed?.downloadUrl).toContain('FreeToken-Setup-0.2.0-x64.exe');
+    expect(parsed?.recommendedAsset?.name).toBe('Ftoken-Setup-0.2.0-x64.exe');
+    expect(parsed?.downloadUrl).toContain('Ftoken-Setup-0.2.0-x64.exe');
     expect(parsed?.body).toContain('自动检查');
     expect(parseRelease(release({ draft: true }))).toBeNull();
     expect(parseRelease(release({ tag_name: 'latest' }))).toBeNull();
@@ -84,7 +84,7 @@ describe('UpdateService', () => {
       fetchImpl: async (url, init) => {
         calls += 1;
         expect(url).toContain('/repos/ITSuperGod/Freetoken/releases');
-        expect((init?.headers as Record<string, string>)['User-Agent']).toContain('FreeToken-Desktop/0.1.0');
+        expect((init?.headers as Record<string, string>)['User-Agent']).toContain('Ftoken-Desktop/0.1.0');
         return jsonResponse([release(), release({ tag_name: 'v0.1.0', name: 'old', assets: [] })]);
       },
     });
@@ -94,7 +94,7 @@ describe('UpdateService', () => {
     expect(result.hasUpdate).toBe(true);
     expect(result.currentVersion).toBe('0.1.0');
     expect(result.latestVersion).toBe('0.2.0');
-    expect(result.latest?.recommendedAsset?.name).toBe('FreeToken-Setup-0.2.0-x64.exe');
+    expect(result.latest?.recommendedAsset?.name).toBe('Ftoken-Setup-0.2.0-x64.exe');
     expect(result.error).toBeNull();
     expect(result.recentReleases).toHaveLength(2);
     expect(calls).toBe(1);

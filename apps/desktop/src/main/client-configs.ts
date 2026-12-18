@@ -204,7 +204,7 @@ export class ClientConfigService {
     if (!def.supportsApply) {
       const env = buildGeminiDirectEnv({ apiKey: '（你的 Gemini API Key）', baseUrl: '' });
       const lines = Object.entries(env).map(([k, v]) => `setx ${k} "${v}"  # 或写入系统环境变量`);
-      const after = [before.trim(), '# FreeToken V1: Gemini CLI 直连参考（不经过本地网关）', ...lines].filter(Boolean).join('\n') + '\n';
+      const after = [before.trim(), '# Ftoken V1: Gemini CLI 直连参考（不经过本地网关）', ...lines].filter(Boolean).join('\n') + '\n';
       return { id: clientId, path: file, exists, before, after, changed: false, supportsApply: false };
     }
     try {
@@ -250,7 +250,7 @@ export class ClientConfigService {
 
   remove(clientId: ClientId): ClientApplyResult {
     const def = this.def(clientId);
-    if (!def.supportsApply) throw new Error('无需移除：Gemini CLI 未由 FreeToken 管理');
+    if (!def.supportsApply) throw new Error('无需移除：Gemini CLI 未由 Ftoken 管理');
     const file = this.filePath(clientId);
     const exists = fs.existsSync(file);
     const before = exists ? fs.readFileSync(file, 'utf8') : '';

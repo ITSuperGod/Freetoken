@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, safeStorage } from 'electron';
 import type { AppInfo } from '@shared/api';
@@ -15,8 +16,18 @@ import { SettingsService } from './settings';
 import { UpdateService } from './update-service';
 import { UsageService } from './usage-service';
 
-app.setName('FreeToken');
-const userDataDir = path.join(app.getPath('appData'), 'FreeToken');
+app.setName('Ftoken');
+const appDataRoot = app.getPath('appData');
+const legacyUserDataDir = path.join(appDataRoot, 'FreeToken');
+const userDataDir = path.join(appDataRoot, 'Ftoken');
+// 从旧品牌 FreeToken 升级时迁移本地数据，避免用户配置、供应商与用量记录丢失
+if (!fs.existsSync(userDataDir) && fs.existsSync(legacyUserDataDir)) {
+  try {
+    fs.cpSync(legacyUserDataDir, userDataDir, { recursive: true });
+  } catch (err) {
+    console.error('[main] failed to migrate legacy user data:', err);
+  }
+}
 app.setPath('userData', userDataDir);
 
 let mainWindow: BrowserWindow | null = null;
@@ -62,7 +73,7 @@ async function bootstrap(): Promise<void> {
 
   const appInfo: AppInfo = {
     version: app.getVersion(),
-    name: 'FreeToken Desktop',
+    name: 'Ftoken',
     platform: process.platform,
     userDataDir,
     dbPath: db.filePath,
@@ -230,13 +241,17 @@ async function bootstrap(): Promise<void> {
 }
 
 function createWindow(claim: ClaimService): void {
+  const windowIcon = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.join(__dirname, '../../build/icon.ico');
   const win = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 1120,
     minHeight: 720,
     show: false,
-    title: 'FreeToken',
+    title: 'Ftoken',
+    icon: fs.existsSync(windowIcon) ? windowIcon : undefined,
     backgroundColor: '#f4f6fb',
     autoHideMenuBar: true,
     webPreferences: {

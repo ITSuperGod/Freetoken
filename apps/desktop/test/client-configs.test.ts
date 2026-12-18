@@ -119,7 +119,7 @@ describe('ClientConfigService', () => {
     expect(parsed.model).toBe('ft-auto');
     expect(parsed.model_providers.other).toEqual({ name: 'Other' });
     expect(parsed.model_providers.freetoken).toEqual({
-      name: 'FreeToken',
+      name: 'Ftoken',
       base_url: 'http://127.0.0.1:19999/v1',
       wire_api: 'chat',
       experimental_bearer_token: 'ft-local-test-token',

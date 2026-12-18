@@ -18,7 +18,7 @@ describe('ccswitch builders', () => {
     const provider = buildOpencodeProvider({ gatewayBaseUrl: base + '/', token });
     expect(provider).toMatchObject({
       npm: '@ai-sdk/openai-compatible',
-      name: 'FreeToken',
+      name: 'Ftoken',
       options: { baseURL: `${base}/v1`, apiKey: token },
     });
     expect(Object.keys(provider.models)).toEqual(['auto', 'free', 'normal', 'fast', 'smart', 'reasoning']);
@@ -78,7 +78,7 @@ describe('ccswitch builders', () => {
       model_provider: 'freetoken',
       model_providers: {
         freetoken: {
-          name: 'FreeToken',
+          name: 'Ftoken',
           base_url: `${base}/v1`,
           wire_api: 'chat',
           experimental_bearer_token: token,

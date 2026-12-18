@@ -68,7 +68,7 @@ export function ClientsPage() {
     onSuccess: (res, id) => {
       invalidate();
       const name = clients.find((c) => c.id === id)?.name ?? id;
-      toast.success(`已从 ${name} 移除 FreeToken 配置`, res.backupPath ? `已备份：${res.backupPath}` : undefined);
+      toast.success(`已从 ${name} 移除 Ftoken 配置`, res.backupPath ? `已备份：${res.backupPath}` : undefined);
     },
     onError: (err) => toast.error('移除失败', err instanceof Error ? err.message : String(err)),
   });
@@ -198,7 +198,7 @@ export function ClientsPage() {
                 <FileCode2 className="h-3.5 w-3.5 shrink-0 text-faint" />
                 <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted">{current.path}</span>
                 <Badge variant={current.exists ? 'outline' : 'muted'}>{current.exists ? '文件已存在' : '将新建文件'}</Badge>
-                {current.applied ? <Badge variant="ok">FreeToken 已接入</Badge> : null}
+                {current.applied ? <Badge variant="ok">Ftoken 已接入</Badge> : null}
               </div>
 
               {!current.supportsApply ? (
@@ -241,7 +241,7 @@ export function ClientsPage() {
                         onChange={(e) => setSetDefaultModel(e.target.checked)}
                         className="accent-[#2563eb]"
                       />
-                      同时把客户端默认模型设为 FreeToken Auto（仅 OpenCode 支持）
+                      同时把客户端默认模型设为 Ftoken Auto（仅 OpenCode 支持）
                     </label>
                     <div className="flex items-center gap-1.5">
                       {preview.data?.changed === false && current.applied ? (
@@ -294,7 +294,7 @@ export function ClientsPage() {
                     <div className="flex items-center gap-2">
                       {current.applied || (preview.data?.changed ?? false) ? (
                         <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate(current.id)}>
-                          <Trash2 className="h-3.5 w-3.5" /> 移除 FreeToken 配置
+                          <Trash2 className="h-3.5 w-3.5" /> 移除 Ftoken 配置
                         </Button>
                       ) : null}
                       <Button

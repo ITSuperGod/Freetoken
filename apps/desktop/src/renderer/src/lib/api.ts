@@ -2,7 +2,7 @@ import type { FreetokenAPI } from '@shared/api';
 
 function getApi(): FreetokenAPI {
   if (typeof window === 'undefined' || !window.freetoken) {
-    throw new Error('FreeToken 桌面 API 不可用：请通过 Electron 桌面端启动');
+    throw new Error('Ftoken 桌面 API 不可用：请通过 Electron 桌面端启动');
   }
   return window.freetoken;
 }

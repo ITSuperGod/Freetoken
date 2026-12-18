@@ -401,7 +401,7 @@ export function StatsPage() {
                 </div>
                 <h2 className="mt-4 text-[17px] font-semibold tracking-tight text-slate-900">还没有用量记录，三步开始统计</h2>
                 <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-muted">
-                  把常用的 AI 编程客户端指向 FreeToken 本地网关后，每次对话的输入 / 输出 tokens、估算费用、路由切换与耗时都会自动记录在这里，并实时生成趋势图。
+                  把常用的 AI 编程客户端指向 Ftoken 本地网关后，每次对话的输入 / 输出 tokens、估算费用、路由切换与耗时都会自动记录在这里，并实时生成趋势图。
                 </p>
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-3">
