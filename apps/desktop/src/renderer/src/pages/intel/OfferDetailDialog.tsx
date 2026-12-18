@@ -69,7 +69,7 @@ export function OfferDetailDialog({
             </Button>
           ) : null}
           <Button variant="primary" onClick={() => onClaim(offer)}>
-            <KeyRound className="h-3.5 w-3.5" /> 去登录领取
+            <KeyRound className="h-3.5 w-3.5" /> 一键开始领取
           </Button>
         </>
       }

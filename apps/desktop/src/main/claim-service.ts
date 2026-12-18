@@ -51,6 +51,8 @@ export class ClaimService {
   private humanResolver: ((value?: string) => void) | null = null;
   private running = false;
   private cancelRequested = false;
+  /** 攻略只有文字指引时，用户确认「全部完成」后不再逐条暂停 */
+  private autoCompleteHumans = false;
   private lastBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
   private captureMeta: Omit<CapturedExtraction, 'label' | 'value' | 'url'> | null = null;
 
@@ -137,6 +139,7 @@ export class ClaimService {
       }
     }
     this.running = false;
+    this.autoCompleteHumans = false;
     this.captureMeta = null;
     this.state = null;
     if (emitNull) this.emit();
@@ -492,7 +495,8 @@ export class ClaimService {
     }
   }
 
-  async continue(input?: { value?: string }): Promise<void> {
+  async continue(input?: { value?: string; all?: boolean }): Promise<void> {
+    if (input?.all) this.autoCompleteHumans = true;
     if (!this.humanResolver || !this.state) return;
     const resolve = this.humanResolver;
     this.humanResolver = null;
@@ -510,6 +514,7 @@ export class ClaimService {
   cancelPlaybook(): void {
     if (!this.state) return;
     this.cancelRequested = true;
+    this.autoCompleteHumans = false;
     if (this.humanResolver) {
       const resolve = this.humanResolver;
       this.humanResolver = null;
@@ -674,6 +679,10 @@ export class ClaimService {
         const message =
           step.value ||
           '请按页面提示手动完成此步骤（例如登录、人机验证、短信/邮箱验证码、同意条款），完成后点击「我已完成，继续」。';
+        if (this.autoCompleteHumans && !step.saveAs) {
+          this.log('info', `已完成攻略步骤：${message}`);
+          break;
+        }
         this.state.status = 'waiting_human';
         this.state.humanMessage = message;
         this.log('info', `等待用户手动操作：${message}`);
@@ -704,6 +713,7 @@ export class ClaimService {
     }
     this.running = true;
     this.cancelRequested = false;
+    this.autoCompleteHumans = false;
     const state = this.state;
     state.playbookName = playbook.platform || '领取攻略';
     state.totalSteps = steps.length;

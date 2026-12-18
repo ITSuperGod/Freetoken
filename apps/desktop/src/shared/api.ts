@@ -412,7 +412,7 @@ export interface FreetokenAPI {
     navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void>;
     goto(url: string): Promise<void>;
     scroll(direction: 'left' | 'right'): Promise<void>;
-    continue(input?: { value?: string }): Promise<void>;
+    continue(input?: { value?: string; all?: boolean }): Promise<void>;
     cancel(): Promise<void>;
     stop(): Promise<void>;
     runPlaybook(input: { playbook: ClaimPlaybook; variables?: Record<string, string> }): Promise<void>;

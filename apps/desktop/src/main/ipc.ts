@@ -228,8 +228,11 @@ export function registerIpc(deps: IpcDeps): void {
     if (direction !== 'left' && direction !== 'right') throw new Error('未知的滑动方向');
     await claim.scroll(direction);
   });
-  handle(IPC.claimContinue, async (input?: { value?: string }) => {
-    await claim.continue({ value: typeof input?.value === 'string' ? input.value : undefined });
+  handle(IPC.claimContinue, async (input?: { value?: string; all?: boolean }) => {
+    await claim.continue({
+      value: typeof input?.value === 'string' ? input.value : undefined,
+      all: input?.all === true,
+    });
   });
   handle(IPC.claimCancel, async () => {
     claim.cancelPlaybook();

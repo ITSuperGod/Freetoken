@@ -285,7 +285,7 @@ export function IntelPage() {
                   offer={offer}
                   providers={providers}
                   onDetail={() => setDetailOffer(offer)}
-                  onClaim={() => openClaimForOffer(offer.id)}
+                  onClaim={() => openClaimForOffer(offer.id, { autoStart: true })}
                 />
               ))}
             </div>
@@ -343,7 +343,7 @@ export function IntelPage() {
         onClose={() => setDetailOffer(null)}
         onClaim={(offer) => {
           setDetailOffer(null);
-          openClaimForOffer(offer.id);
+          openClaimForOffer(offer.id, { autoStart: true });
         }}
       />
     </div>

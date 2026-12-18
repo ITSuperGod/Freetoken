@@ -5,11 +5,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  CircleStop,
+  ChevronUp,
   Clock3,
   CornerDownLeft,
   Download,
@@ -77,13 +78,21 @@ function formatQuotaNumber(n: number | null | undefined): string {
 export function ClaimPage() {
   const qc = useQueryClient();
   const focusOfferId = useUiStore((s) => s.claimFocusOfferId);
+  const claimAutoStart = useUiStore((s) => s.claimAutoStart);
   const clearFocus = useUiStore((s) => s.clearClaimFocus);
   const gotoRequest = useUiStore((s) => s.claimGotoRequest);
   const clearClaimGoto = useUiStore((s) => s.clearClaimGoto);
   const sideCollapsed = useUiStore((s) => s.claimSideCollapsed);
   const toggleClaimSide = useUiStore((s) => s.toggleClaimSide);
-  const { data: intel } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
-  const { data: session } = useQuery({ queryKey: queryKeys.claimSession, queryFn: () => api.claim.session() });
+  const { data: intel, isPending: intelPending } = useQuery({
+    queryKey: queryKeys.intel,
+    queryFn: () => api.intel.state(),
+    staleTime: 10_000,
+  });
+  const { data: session, isPending: sessionPending } = useQuery({
+    queryKey: queryKeys.claimSession,
+    queryFn: () => api.claim.session(),
+  });
   const { data: claimLogs = [] } = useQuery({ queryKey: queryKeys.claimLogs, queryFn: () => api.claim.logs(30), refetchInterval: 10_000 });
   const { data: passkeys = [] } = useQuery({ queryKey: queryKeys.passkeys, queryFn: () => api.passkeys.list(), staleTime: 5000 });
   const { data: gatewayStatus } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 8000 });
@@ -107,19 +116,24 @@ export function ClaimPage() {
   const [address, setAddress] = useState('');
   const addressEditingRef = useRef(false);
   const [keyInput, setKeyInput] = useState('');
+  const keyInputRef = useRef<HTMLInputElement | null>(null);
   const [keyBusy, setKeyBusy] = useState<'save' | 'check' | 'import' | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [keyEditOpen, setKeyEditOpen] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boundsRef = useRef({ x: 0, y: 0, width: 0, height: 0 });
+  const autoStartRef = useRef(false);
 
   // 从情报卡片跳转过来时，聚焦对应活动
   useEffect(() => {
     if (focusOfferId !== null) {
       setSelectedId(focusOfferId);
       setPlaybookIndex(0);
+      if (claimAutoStart) autoStartRef.current = true;
       clearFocus();
     }
-  }, [focusOfferId, clearFocus]);
+  }, [focusOfferId, claimAutoStart, clearFocus]);
 
   // 默认选中第一个可领取活动
   useEffect(() => {
@@ -250,6 +264,7 @@ export function ClaimPage() {
       toast.warn('没有可打开的地址', '该平台未登记官网/控制台链接，请到「手动打开平台」中输入网址');
       return;
     }
+    autoStartRef.current = false;
     setStarting(true);
     try {
       sendBounds();
@@ -274,9 +289,9 @@ export function ClaimPage() {
       setStepStates({});
       setManualOpen(false);
       if (!input.playbook || resolveClaimSteps(input.playbook).length === 0) {
-        toast.info('已打开平台页面', '登录后按页面提示手动领取；遇到验证码/短信验证请手动完成');
+        toast.info('平台页面已打开', '登录完成后，把平台控制台里的 API Key 粘贴到右侧「API Key 与一键导入」保存即可');
       } else {
-        toast.info('已打开平台登录页', '请先完成平台登录，然后点击右侧「我已登录，开始执行攻略」');
+        toast.info('平台页面已打开', '请先在中间页面登录平台，登录后点击右侧「② 我已登录，继续领取」');
       }
     } catch (err) {
       toast.error('打开平台页面失败', err instanceof Error ? err.message : String(err));
@@ -311,6 +326,18 @@ export function ClaimPage() {
     });
   };
 
+  // 从情报页「一键开始领取」跳转过来时，自动打开平台登录页
+  useEffect(() => {
+    if (!autoStartRef.current || intelPending || sessionPending || !selectedOffer) return;
+    autoStartRef.current = false;
+    const alreadyOpen =
+      !!session &&
+      (session.offerId === selectedOffer.id ||
+        (session.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
+    if (alreadyOpen) return;
+    openSelected(!!activePlaybook);
+  }, [intelPending, sessionPending, selectedOffer, session, activePlaybook]);
+
   const runPlaybook = async () => {
     if (!activePlaybook || !session) return;
     const steps = resolveClaimSteps(activePlaybook);
@@ -336,6 +363,23 @@ export function ClaimPage() {
     } catch (err) {
       toast.error('继续失败', err instanceof Error ? err.message : String(err));
     }
+  };
+
+  /** 文字指引模式下，用户确认全部完成后一次性通过，不再逐条点击「继续」 */
+  const continueAllGuide = async () => {
+    try {
+      await api.claim.continue({ all: true });
+    } catch (err) {
+      toast.error('继续失败', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const focusKeyInput = () => {
+    setKeyEditOpen(true);
+    window.setTimeout(() => {
+      keyInputRef.current?.focus();
+      keyInputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 60);
   };
 
   const stopSession = async () => {
@@ -592,6 +636,28 @@ export function ClaimPage() {
     !!selectedOffer &&
     (session?.offerId === selectedOffer.id ||
       (session?.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
+  const hasStructuredPlaybook = (activePlaybook?.steps.length ?? 0) > 0;
+  const isGuideOnly = !!activePlaybook && !hasStructuredPlaybook && playbookSteps.length > 0;
+  const currentGuideIndex =
+    typeof session?.currentStep === 'number' ? session.currentStep : null;
+  const keySaved = !!keyRecord?.hasKey;
+  const keyImported = !!keyRecord?.providerId;
+  const keyExpired = keyRecord?.status === 'expired';
+  const hasKeyInfo = keySaved || (session?.extracted.length ?? 0) > 0;
+  const step1Done = hasSession;
+  const step2Done = isFinished || (!isRunning && !isWaitingHuman && !isError && hasKeyInfo) || keyImported;
+  const step3Done = keyImported;
+  const activeStage = !step1Done ? 1 : !step2Done ? 2 : 3;
+  const cannotRunSelected = hasSession && !canRunOnSession && !isGuideOnly;
+
+  const handlePrimaryAfterLogin = () => {
+    if (activePlaybook && playbookSteps.length > 0 && canRunOnSession) {
+      void runPlaybook();
+      return;
+    }
+    toast.info('请在中间页面登录平台并找到 API Key', '通常位于控制台 → API Keys / 密钥管理；然后粘贴到右侧「API Key 与一键导入」');
+    focusKeyInput();
+  };
 
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
@@ -662,6 +728,7 @@ export function ClaimPage() {
                     key={o.id}
                     type="button"
                     onClick={() => {
+                      autoStartRef.current = false;
                       setSelectedId(o.id);
                       setPlaybookIndex(0);
                       setManualOpen(false);
@@ -874,14 +941,28 @@ export function ClaimPage() {
           >
             {!hasSession ? (
               <div className="flex h-full items-center justify-center p-6">
-                <div className="max-w-md text-center">
+                <div className="w-full max-w-md text-center">
                   <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/30 bg-accent/10">
                     <KeyRound className="h-5 w-5 text-accent" />
                   </div>
-                  <h3 className="text-[15px] font-semibold text-fg">登录平台账号，一键领取免费额度</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                    左侧选择一个活动后点击下方按钮，会用独立会话（Cookie 持久化）在内嵌浏览器中打开平台登录页。登录、短信/邮箱验证、人机验证都由你亲自完成，FreeToken 不会绕过平台风控。
-                  </p>
+                  <h3 className="text-[15px] font-semibold text-fg">三步领取免费额度</h3>
+                  <ol className="mx-auto mt-4 max-w-sm space-y-2 text-left">
+                    {[
+                      { n: 1, title: '打开并登录平台', desc: '点一次按钮，内嵌浏览器打开平台登录页；验证码/短信验证由你亲自完成' },
+                      { n: 2, title: '按提示领取 / 获取 API Key', desc: '登录后点「我已登录，继续领取」，攻略自动执行或给出清单' },
+                      { n: 3, title: '一键导入供应商', desc: 'API Key 自动加密保存，点一次即可导入并同步本地网关' },
+                    ].map((s) => (
+                      <li key={s.n} className="flex items-start gap-2.5 rounded-lg border border-line bg-slate-50 px-3 py-2">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/12 text-[11px] font-semibold text-accent">
+                          {s.n}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-fg">{s.title}</div>
+                          <div className="mt-0.5 text-[11px] leading-relaxed text-muted">{s.desc}</div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                     <Button
                       variant="primary"
@@ -889,10 +970,10 @@ export function ClaimPage() {
                       disabled={!selectedOffer}
                       onClick={() => openSelected(!!activePlaybook)}
                     >
-                      <Sparkles className="h-3.5 w-3.5" /> 打开平台登录页
+                      <Sparkles className="h-3.5 w-3.5" /> ① 打开平台登录页
                     </Button>
                     {selectedOffer?.source_url ? (
-                      <Button variant="secondary" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
+                      <Button variant="ghost" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
                         <ExternalLink className="h-3.5 w-3.5" /> 先看活动原文
                       </Button>
                     ) : null}
@@ -954,10 +1035,11 @@ export function ClaimPage() {
         </div>
       </section>
 
-      {/* 右栏：攻略与上报 */}
-      <aside className="flex w-[336px] shrink-0 flex-col overflow-y-auto border-l border-line bg-white">
+      {/* 右栏：简化领取向导 */}
+      <aside className="flex w-[356px] shrink-0 flex-col overflow-y-auto border-l border-line bg-white">
         {selectedOffer ? (
           <>
+            {/* 活动信息 + 三步进度 */}
             <div className="border-b border-line px-4 py-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -966,271 +1048,267 @@ export function ClaimPage() {
                 </div>
                 <Badge variant={offerStatusInfo(selectedOffer.status).variant}>{offerStatusInfo(selectedOffer.status).label}</Badge>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Badge variant="accent">{formatQuota(selectedOffer)}</Badge>
                 <Badge variant="outline">{offerKindLabel(selectedOffer.kind)}</Badge>
-              </div>
-              {selectedOffer.free_models.length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {selectedOffer.free_models.slice(0, 6).map((m) => (
-                    <code key={m} className="rounded border border-line bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                      {m}
-                    </code>
-                  ))}
-                </div>
-              ) : null}
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                <Button variant="primary" size="sm" loading={starting} onClick={() => openSelected(!!activePlaybook)}>
-                  {hasSession ? <RotateCcw className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
-                  {hasSession && session?.offerId === selectedOffer.id ? '重新打开平台登录页' : '打开平台登录页'}
-                </Button>
                 {selectedOffer.source_url ? (
-                  <Button variant="ghost" size="sm" onClick={() => openInternalUrl(selectedOffer.source_url!)}>
-                    <ExternalLink className="h-3 w-3" /> 活动原文
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-
-            {/* 攻略选择 */}
-            <div className="border-b border-line px-4 py-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
-                  <ListChecks className="h-3.5 w-3.5 text-accent" /> 领取攻略
-                </span>
-                {selectedOffer.claim_playbooks.length > 1 ? (
-                  <Select
-                    value={String(playbookIndex)}
-                    onChange={(e) => {
-                      setPlaybookIndex(Number(e.target.value));
-                      setStepStates({});
-                    }}
-                    className="h-7 w-[150px] text-[11px]"
+                  <button
+                    type="button"
+                    onClick={() => openInternalUrl(selectedOffer.source_url!)}
+                    className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent/80 hover:text-accent hover:underline"
                   >
-                    {selectedOffer.claim_playbooks.map((pb, i) => (
-                      <option key={pb.id ?? i} value={i}>
-                        {pb.platform || `攻略 ${i + 1}`}（{resolveClaimSteps(pb).length} 步）
-                      </option>
-                    ))}
-                  </Select>
+                    <ExternalLink className="h-3 w-3" /> 活动原文
+                  </button>
                 ) : null}
               </div>
 
-              {activePlaybook ? (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="violet">{playbookKindLabel(activePlaybook.kind)}</Badge>
-                    <span className="text-[11px] text-muted">{playbookSteps.length} 步</span>
-                    {activePlaybook.success_rate != null ? (
-                      <span className="text-[11px] text-muted">· 成功率 {Math.round(activePlaybook.success_rate * 100)}%</span>
-                    ) : null}
-                  </div>
-
-                  {activePlaybook.guide.length > 0 ? (
-                    <ul className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
-                      {activePlaybook.guide.map((g, i) => (
-                        <li key={i} className="flex gap-1.5">
-                          <span className="text-faint">{i + 1}.</span>
-                          <span>{g}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-
-                  {hasSession && playbookSteps.length > 0 && !isRunning && !isWaitingHuman ? (
-                    <div className="rounded-lg border border-accent/30 bg-accent/6 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
-                      <span className="font-medium text-fg">先登录，再执行：</span>
-                      请先在上方内置浏览器完成平台账号登录（含验证码/短信验证），登录成功后点击下方「我已登录，开始执行攻略」。
-                    </div>
-                  ) : null}
-
-                  {playbookSteps.length > 0 ? (
-                    <ol className="space-y-1">
-                      {playbookSteps.map((step, i) => {
-                        const st = stepStates[i];
-                        const isCurrent = session?.currentStep === i;
-                        return (
-                          <li
-                            key={i}
-                            className={cn(
-                              'flex items-start gap-2 rounded-md border px-2 py-1.5 text-[11.5px]',
-                              st?.status === 'error'
-                                ? 'border-bad/40 bg-bad/10'
-                                : st?.status === 'waiting_human' || (isCurrent && isWaitingHuman)
-                                  ? 'border-warn/40 bg-warn/10'
-                                  : st?.status === 'ok'
-                                    ? 'border-ok/25 bg-ok/6'
-                                    : st?.status === 'running' || isCurrent
-                                      ? 'border-accent/40 bg-accent/10'
-                                      : 'border-line/70 bg-slate-50',
-                            )}
-                          >
-                            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-panel2 font-mono text-[9.5px] text-muted">
-                              {i + 1}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-fg">{stepActionLabel(step.action)}</span>
-                                {st?.status === 'ok' ? (
-                                  <CheckCircle2 className="h-3 w-3 text-ok" />
-                                ) : st?.status === 'running' ? (
-                                  <Loader2 className="h-3 w-3 animate-spin text-accent" />
-                                ) : st?.status === 'waiting_human' ? (
-                                  <Clock3 className="h-3 w-3 text-warn" />
-                                ) : st?.status === 'error' ? (
-                                  <AlertTriangle className="h-3 w-3 text-bad" />
-                                ) : null}
-                              </div>
-                              <div className="mt-0.5 break-all text-[11px] text-muted">
-                                {step.action === 'human'
-                                  ? step.value || '人工完成登录/验证后点击继续'
-                                  : step.action === 'wait'
-                                    ? `等待 ${step.timeoutMs ?? step.value ?? 1000} ms`
-                                    : step.action === 'assertText'
-                                      ? `检查「${step.value ?? ''}」${step.selector ? ` @ ${step.selector}` : ''}`
-                                      : [step.url || step.selector, step.value && step.action === 'fill' ? `填写 ${step.value}` : '', step.saveAs ? `→ ${step.saveAs}` : '']
-                                          .filter(Boolean)
-                                          .join(' · ') || stepActionLabel(step.action)}
-                              </div>
-                              {st?.status === 'error' && st.message ? (
-                                <div className="mt-1 text-[11px] leading-relaxed text-bad">{st.message}</div>
-                              ) : null}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  ) : null}
-
-                  <div className="flex gap-2">
-                    {isRunning || isWaitingHuman ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => void api.claim.cancel().catch(() => undefined)}
-                        title="中止攻略执行（保持当前页面和登录状态）"
-                      >
-                        <Square className="h-3 w-3" /> 中止攻略
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="violet"
-                        size="sm"
-                        className="flex-1"
-                        loading={acting}
-                        disabled={!canRunOnSession || playbookSteps.length === 0}
-                        onClick={() => void runPlaybook()}
-                        title={
-                          !hasSession
-                            ? '请先打开平台登录页并完成登录'
-                            : '请确认已登录平台账号，然后执行攻略；需要人工操作的步骤会暂停提示'
-                        }
-                      >
-                        <Play className="h-3 w-3" />{' '}
-                        {isFinished || isError ? '重新执行攻略' : '我已登录，开始执行攻略'}
-                      </Button>
+              {/* 三步进度 */}
+              <ol className="mt-3 grid grid-cols-3 gap-1.5">
+                {[
+                  { n: 1, label: '登录平台', done: step1Done, active: activeStage === 1 },
+                  { n: 2, label: '领取 / 获取 Key', done: step2Done, active: activeStage === 2 },
+                  { n: 3, label: '导入供应商', done: step3Done, active: activeStage === 3 },
+                ].map((s) => (
+                  <li
+                    key={s.n}
+                    className={cn(
+                      'rounded-lg border px-2 py-1.5',
+                      s.done
+                        ? 'border-ok/35 bg-ok/8'
+                        : s.active
+                          ? 'border-accent/50 bg-accent/10'
+                          : 'border-line bg-slate-50',
                     )}
-                    {hasSession && isRunning ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={async () => {
-                          // 通过关闭并重新打开来中止流程
-                          await stopSession();
-                        }}
-                        title="关闭内嵌页面以中止执行"
-                      >
-                        <CircleStop className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : null}
-                  </div>
-                  {!hasSession ? (
-                    <p className="text-[10.5px] text-faint">先点击上方「打开平台登录页」，完成登录后再执行攻略。</p>
-                  ) : canRunOnSession ? (
-                    <p className="text-[10.5px] text-faint">
-                      攻略有 {playbookSteps.length} 步：结构化步骤会自动执行，文字攻略会按步骤提示你操作，完成后点击「我已完成，继续」。
-                    </p>
-                  ) : (
-                    <p className="text-[10.5px] text-faint">当前内嵌页面不是所选活动的平台，请先为当前活动打开登录页。</p>
-                  )}
-                </div>
-              ) : (
-                <p className="text-[11.5px] leading-relaxed text-muted">
-                  该活动暂无结构化自动攻略。你可以打开平台页面后按上方「活动原文」的说明手动领取，领取后在这里回报结果帮助其他用户。
-                </p>
-              )}
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                      {s.done ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" />
+                      ) : (
+                        <span
+                          className={cn(
+                            'flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px]',
+                            s.active ? 'bg-accent text-white' : 'bg-panel2 text-muted',
+                          )}
+                        >
+                          {s.n}
+                        </span>
+                      )}
+                      <span className={cn('truncate', s.done ? 'text-ok' : s.active ? 'text-accent' : 'text-muted')}>
+                        {s.label}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
 
-            {/* 人工操作提示 */}
-            {isWaitingHuman && session?.humanMessage ? (
-              <div className="border-b border-warn/30 bg-warn/8 px-4 py-3">
-                <div className="flex items-start gap-2">
-                  <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-warn">需要你手动操作</div>
-                    <p className="mt-1 text-[11.5px] leading-relaxed text-fg/90">{session.humanMessage}</p>
-                    <div className="mt-2.5 flex gap-1.5">
+            {/* 向导操作卡片：根据当前阶段只突出一个主操作 */}
+            <div className="space-y-3 border-b border-line px-4 py-3.5">
+              {!hasSession ? (
+                <div>
+                  <p className="text-xs leading-relaxed text-muted">
+                    点击下方按钮，在中间的内嵌浏览器中打开{' '}
+                    <span className="font-medium text-fg">{providerDisplayName(selectedOffer, providers)}</span>{' '}
+                    的登录页。登录、验证码、短信验证都由你亲自完成。
+                  </p>
+                  <Button
+                    variant="primary"
+                    className="mt-3 w-full"
+                    loading={starting}
+                    onClick={() => openSelected(!!activePlaybook)}
+                  >
+                    <Sparkles className="h-4 w-4" /> ① 打开平台登录页
+                  </Button>
+                  <p className="mt-1.5 text-center text-[10.5px] text-faint">登录成功后，这里会提示你继续领取</p>
+                </div>
+              ) : isWaitingHuman ? (
+                <div className="rounded-xl border border-warn/40 bg-warn/8 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-warn">
+                    <Clock3 className="h-3.5 w-3.5" /> 需要你操作
+                    {playbookSteps.length > 0 ? (
+                      <span className="ml-auto font-normal text-faint">
+                        {Math.min((currentGuideIndex ?? 0) + 1, playbookSteps.length)} / {playbookSteps.length}
+                      </span>
+                    ) : null}
+                  </div>
+                  {isGuideOnly ? (
+                    <>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg/90">
+                        按下面清单在中间页面完成操作，完成后点最下方按钮即可：
+                      </p>
+                      <ol className="mt-2 space-y-1.5">
+                        {playbookSteps.map((step, i) => {
+                          const st = stepStates[i];
+                          const done = st?.status === 'ok' || (currentGuideIndex !== null && i < currentGuideIndex);
+                          const current = i === currentGuideIndex;
+                          return (
+                            <li
+                              key={i}
+                              className={cn(
+                                'flex items-start gap-2 rounded-md px-2 py-1.5 text-[11.5px] leading-relaxed',
+                                current ? 'bg-white text-fg shadow-sm ring-1 ring-warn/30' : 'text-muted',
+                              )}
+                            >
+                              {done ? (
+                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ok" />
+                              ) : (
+                                <span
+                                  className={cn(
+                                    'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9.5px] font-semibold',
+                                    current ? 'bg-warn text-white' : 'bg-panel2 text-muted',
+                                  )}
+                                >
+                                  {i + 1}
+                                </span>
+                              )}
+                              <span>{step.value || stepActionLabel(step.action)}</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                      <Button variant="primary" className="mt-3 w-full" onClick={() => void continueAllGuide()}>
+                        <CheckCircle2 className="h-4 w-4" /> 我已完成以上步骤，继续
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-2 text-[12.5px] leading-relaxed font-medium text-fg">{session?.humanMessage}</p>
+                      <Button variant="primary" className="mt-3 w-full" onClick={() => void continueHuman()}>
+                        <CheckCircle2 className="h-4 w-4" /> 我已完成，继续
+                      </Button>
                       <Input
                         value={humanInput}
                         onChange={(e) => setHumanInput(e.target.value)}
-                        placeholder="如攻略要求记录提取值可填此（可选）"
-                        className="h-8 flex-1 text-xs"
+                        placeholder="如有需要记录的提取值可填此（可选）"
+                        className="mt-2 h-8 text-xs"
                       />
-                      <Button variant="primary" size="sm" onClick={() => void continueHuman()}>
-                        我已完成，继续
-                      </Button>
-                    </div>
+                    </>
+                  )}
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => void api.claim.cancel().catch(() => undefined)}
+                    >
+                      <Square className="h-3 w-3" /> 中止流程（保留页面与登录）
+                    </Button>
                   </div>
                 </div>
-              </div>
-            ) : null}
-
-            {/* 错误提示 */}
-            {isError && session?.error ? (
-              <div className="border-b border-bad/30 bg-bad/8 px-4 py-3">
-                <div className="flex items-start gap-2 text-[11.5px] leading-relaxed text-bad">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{session.error}</span>
+              ) : isRunning ? (
+                <div className="rounded-xl border border-accent/40 bg-accent/8 p-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-accent">
+                    <Loader2 className="h-4 w-4 animate-spin" /> 正在自动执行攻略…
+                    {playbookSteps.length > 0 ? (
+                      <span className="ml-auto font-normal text-faint">
+                        {(currentGuideIndex ?? 0) + 1} / {playbookSteps.length}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
+                    遇到需要手动操作的步骤会自动暂停并提示你。中止会保留当前页面和登录状态。
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-2.5 w-full"
+                    onClick={() => void api.claim.cancel().catch(() => undefined)}
+                  >
+                    <Square className="h-3 w-3" /> 中止攻略
+                  </Button>
                 </div>
-              </div>
-            ) : null}
-
-            {/* 提取到的值 */}
-            {session && session.extracted.length > 0 ? (
-              <div className="border-b border-line px-4 py-3">
-                <div className="mb-1.5 text-xs font-semibold text-fg">从页面提取到的信息</div>
-                <div className="space-y-1">
-                  {session.extracted.map((e, i) => (
-                    <div key={i} className="rounded-md border border-accent/25 bg-accent/6 px-2.5 py-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-[10px] text-faint">{e.label}</div>
-                        <button
-                          type="button"
-                          className="text-[10px] text-accent hover:underline"
-                          onClick={() => setKeyInput(e.value)}
-                        >
-                          填入密钥框
-                        </button>
-                      </div>
-                      <div className="font-mono text-[11px] break-all text-accent">{e.value}</div>
-                    </div>
-                  ))}
+              ) : isError ? (
+                <div className="rounded-xl border border-bad/40 bg-bad/8 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-bad">
+                    <AlertTriangle className="h-3.5 w-3.5" /> 攻略执行失败
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-bad/90">{session?.error}</p>
+                  <div className="mt-2.5 flex gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className="flex-1"
+                      loading={acting}
+                      disabled={playbookSteps.length === 0 || !canRunOnSession}
+                      onClick={() => void runPlaybook()}
+                    >
+                      <RotateCcw className="h-3 w-3" /> 重试攻略
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => openSelected(!!activePlaybook)}>
+                      重新打开登录页
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ) : null}
+              ) : isFinished ? (
+                <div className="rounded-xl border border-ok/35 bg-ok/8 p-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ok">
+                    <CheckCircle2 className="h-4 w-4" /> 攻略已执行完毕
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
+                    {keySaved || keyImported
+                      ? '密钥已保存，请在下方确认并一键导入供应商。'
+                      : '请在下方粘贴平台 API Key（页面提取到会自动保存），然后一键导入供应商。'}
+                  </p>
+                  <div className="mt-2.5 flex gap-2">
+                    <Button variant="primary" size="sm" className="flex-1" onClick={focusKeyInput}>
+                      <KeyRound className="h-3 w-3" /> 去填写 / 导入 Key
+                    </Button>
+                    {playbookSteps.length > 0 && canRunOnSession ? (
+                      <Button variant="ghost" size="sm" loading={acting} onClick={() => void runPlaybook()}>
+                        <RotateCcw className="h-3 w-3" /> 再执行一次
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  {cannotRunSelected ? (
+                    <p className="mb-2 rounded-lg border border-warn/30 bg-warn/8 px-2.5 py-2 text-[11.5px] leading-relaxed text-warn">
+                      当前内嵌页面打开的不是所选活动的平台。请先重新打开该平台的登录页。
+                    </p>
+                  ) : (
+                    <p className="text-[11.5px] leading-relaxed text-muted">
+                      {activePlaybook && playbookSteps.length > 0
+                        ? hasStructuredPlaybook
+                          ? '请先在中间页面完成平台登录（含验证码/短信验证），登录成功后点击下方按钮，攻略会自动执行；遇到需要人工的步骤会暂停提示你。'
+                          : '请先在中间页面登录平台。登录成功后点击下方按钮，会按攻略清单提示你操作；中途可随时中止，页面和登录状态都会保留。'
+                        : '如果还没登录，请先在中间页面登录平台。登录并进入控制台后，把 API Key 粘贴到下方「API Key 与一键导入」。'}
+                    </p>
+                  )}
+                  <Button
+                    variant="violet"
+                    className="mt-3 w-full"
+                    loading={acting}
+                    disabled={cannotRunSelected || (activePlaybook != null && playbookSteps.length === 0)}
+                    onClick={handlePrimaryAfterLogin}
+                  >
+                    <Play className="h-4 w-4" />{' '}
+                    {activePlaybook && playbookSteps.length > 0
+                      ? '② 我已登录，继续领取'
+                      : '② 我已完成登录，去填写 API Key'}
+                  </Button>
+                  <div className="mt-2 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => openSelected(!!activePlaybook)}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted transition hover:text-accent"
+                    >
+                      <RotateCcw className="h-3 w-3" /> 重新打开平台登录页
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
-            {/* 平台密钥：本地保存、剩余额度查询与一键导入 */}
+            {/* API Key 与一键导入 */}
             {keySlug ? (
-              <div className="border-b border-line px-4 py-3">
+              <div className="border-b border-line px-4 py-3.5">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-fg">
-                    <KeyRound className="h-3.5 w-3.5 text-accent" /> 平台密钥与一键导入
+                    <KeyRound className="h-3.5 w-3.5 text-accent" /> API Key 与一键导入
                   </span>
                   {keyRecord ? (
-                    <Badge variant={KEY_STATUS_INFO[keyRecord.status].variant}>
-                      {KEY_STATUS_INFO[keyRecord.status].label}
-                    </Badge>
+                    <Badge variant={KEY_STATUS_INFO[keyRecord.status].variant}>{KEY_STATUS_INFO[keyRecord.status].label}</Badge>
                   ) : (
                     <Badge variant="muted">未保存</Badge>
                   )}
@@ -1238,20 +1316,39 @@ export function ClaimPage() {
 
                 {keyRecord ? (
                   <>
-                    <div className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[11px] text-muted">
+                    {keyExpired ? (
+                      <div className="rounded-xl border border-bad/35 bg-bad/8 p-3">
+                        <div className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-bad">
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{keyRecord.statusMessage ?? '保存的 API Key 已过期或失效，请重新登录平台获取新的 Key。'}</span>
+                        </div>
+                        <Button
+                          variant="danger"
+                          className="mt-2.5 w-full"
+                          loading={starting}
+                          onClick={() => openSelected(!!activePlaybook)}
+                        >
+                          <LogIn className="h-4 w-4" /> 重新登录平台获取新 Key
+                        </Button>
+                      </div>
+                    ) : null}
+
+                    <div className="space-y-1.5 rounded-xl border border-line bg-slate-50 px-3 py-2.5 text-[11.5px] text-muted">
                       <div className="flex items-center justify-between gap-2">
-                        <span>已加密保存的密钥</span>
-                        <span className="font-mono text-fg">····{keyRecord.keyLast4 ?? '????'}</span>
+                        <span>已加密保存在本机的密钥</span>
+                        <span className="font-mono font-medium text-fg">····{keyRecord.keyLast4 ?? '????'}</span>
                       </div>
                       {keyRecord.baseUrl ? (
                         <div className="truncate font-mono text-[10.5px] text-faint">{keyRecord.baseUrl}</div>
                       ) : (
-                        <div className="text-[10.5px] text-warn">尚未登记 API Base URL，导入前需补充</div>
+                        <div className="text-[11px] text-warn">
+                          该活动/平台未登记 API Base URL，无法一键导入；可到「供应商」页手动添加。
+                        </div>
                       )}
                       {keyRecord.quotaInfo ? (
-                        <div className="space-y-0.5 border-t border-line/70 pt-1">
+                        <div className="space-y-0.5 border-t border-line/70 pt-1.5">
                           {keyRecord.quotaInfo.remaining !== null ? (
-                            <div className="text-[11px] font-medium text-fg">
+                            <div className="text-[11.5px] font-medium text-fg">
                               剩余额度：{formatQuotaNumber(keyRecord.quotaInfo.remaining)}{' '}
                               {keyRecord.quotaInfo.unit ?? keyRecord.quotaInfo.currency ?? ''}
                               {keyRecord.quotaInfo.total !== null
@@ -1266,205 +1363,362 @@ export function ClaimPage() {
                             <div className="text-[10.5px] leading-relaxed text-faint">{keyRecord.quotaInfo.message}</div>
                           ) : null}
                         </div>
-                      ) : keyRecord.statusMessage ? (
-                        <div
-                          className={cn(
-                            'text-[10.5px] leading-relaxed',
-                            keyRecord.status === 'expired' ? 'text-bad' : 'text-faint',
-                          )}
-                        >
+                      ) : keyRecord.statusMessage && !keyExpired ? (
+                        <div className="border-t border-line/70 pt-1.5 text-[10.5px] leading-relaxed text-faint">
                           {keyRecord.statusMessage}
                         </div>
                       ) : null}
                       {keyRecord.lastCheckedAt ? (
-                        <div className="text-[10px] text-faint">
-                          上次查询：{formatRelativeTime(keyRecord.lastCheckedAt)}
-                        </div>
+                        <div className="text-[10px] text-faint">上次查询：{formatRelativeTime(keyRecord.lastCheckedAt)}</div>
                       ) : null}
                     </div>
 
-                    {keyRecord.status === 'expired' ? (
-                      <div className="mt-2 rounded-lg border border-bad/30 bg-bad/8 px-2.5 py-2 text-[11px] leading-relaxed text-bad">
-                        <div className="flex items-start gap-1.5">
-                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>{keyRecord.statusMessage ?? '平台密钥已过期或失效，请重新登录平台获取新的 API Key。'}</span>
+                    {keyImported ? (
+                      <div className="mt-2 rounded-lg border border-ok/35 bg-ok/8 px-3 py-2 text-[11.5px] leading-relaxed text-ok">
+                        已导入供应商并同步到本地网关，现在可以在模型路由里选择该平台的免费模型了。
+                        <div className="mt-1.5 flex gap-2">
+                          <Button variant="secondary" size="sm" onClick={() => useUiStore.getState().setPage('providers')}>
+                            查看供应商
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => useUiStore.getState().setPage('routing')}>
+                            去模型路由
+                          </Button>
                         </div>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          className="mt-2 w-full"
-                          loading={starting}
-                          onClick={() => openSelected(!!activePlaybook)}
-                        >
-                          <LogIn className="h-3 w-3" /> 重新登录平台
-                        </Button>
                       </div>
                     ) : null}
 
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={keyBusy === 'check'}
-                        disabled={!keyRecord.hasKey || keyBusy === 'import'}
-                        onClick={() => void checkPasskey()}
-                        title="使用本地保存的密钥查询平台剩余额度或验证密钥是否仍有效"
-                      >
-                        <Gauge className="h-3 w-3" /> 查询剩余额度
-                      </Button>
+                    <div className="mt-2.5 space-y-2">
                       <Button
                         variant="primary"
-                        size="sm"
+                        className="w-full"
                         loading={keyBusy === 'import'}
-                        disabled={!importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || keyBusy === 'check'}
+                        disabled={keyExpired || !importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || keyBusy === 'check'}
                         onClick={() => void importPasskey()}
-                        title={importBaseUrl ? '使用已保存的密钥一键创建/更新供应商配置' : '缺少 API Base URL，无法导入'}
+                        title={keyExpired ? '密钥已过期，请重新登录平台或更换 API Key' : undefined}
                       >
-                        <Download className="h-3 w-3" /> {keyRecord.providerId ? '更新供应商配置' : '一键导入到供应商'}
+                        <Download className="h-4 w-4" /> {keyImported ? '更新供应商配置' : '③ 一键导入到供应商'}
                       </Button>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="flex-1"
+                          loading={keyBusy === 'check'}
+                          disabled={!keyRecord.hasKey || keyBusy === 'import'}
+                          onClick={() => void checkPasskey()}
+                        >
+                          <Gauge className="h-3 w-3" /> 查询剩余额度
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setKeyEditOpen((v) => !v)}>
+                          {keyEditOpen ? '收起' : '更换 Key'}
+                        </Button>
+                      </div>
                     </div>
-                    {keyRecord.providerId ? (
-                      <p className="mt-1 text-[10.5px] leading-relaxed text-faint">
-                        已关联供应商配置，本地网关会自动同步；可到「供应商」页测试模型连通性。
-                      </p>
-                    ) : null}
-                    {!importBaseUrl ? (
-                      <p className="mt-1 text-[10.5px] leading-relaxed text-warn">
-                        该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。
-                      </p>
-                    ) : null}
 
-                    <div className="mt-2 flex gap-1.5">
-                      <Input
-                        type="password"
-                        value={keyInput}
-                        onChange={(e) => setKeyInput(e.target.value)}
-                        placeholder="粘贴新的 API Key 可更新密钥"
-                        className="h-8 flex-1 text-xs"
-                        autoComplete="off"
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        loading={keyBusy === 'save'}
-                        disabled={!keyInput.trim() || keyBusy === 'import'}
-                        onClick={() => void savePasskey()}
-                      >
-                        更新密钥
-                      </Button>
-                    </div>
+                    {keyEditOpen ? (
+                      <div className="mt-2 flex gap-1.5">
+                        <Input
+                          ref={keyInputRef}
+                          type="password"
+                          value={keyInput}
+                          onChange={(e) => setKeyInput(e.target.value)}
+                          placeholder="粘贴新的 API Key"
+                          className="h-8 flex-1 text-xs"
+                          autoComplete="off"
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={keyBusy === 'save'}
+                          disabled={!keyInput.trim() || keyBusy === 'import'}
+                          onClick={() => void savePasskey()}
+                        >
+                          保存
+                        </Button>
+                      </div>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => void removePasskey()}
-                      className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-bad"
+                      className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-faint transition hover:text-bad"
                     >
                       <Trash2 className="h-3 w-3" /> 删除本地保存的密钥
                     </button>
                   </>
                 ) : (
                   <>
-                    <p className="text-[11px] leading-relaxed text-muted">
-                      登录并在攻略中提取到 API Key 后会自动加密保存在本机，后续可随时查询剩余额度或一键导入供应商。也可以在下方手动粘贴保存。
+                    <p className="text-[11.5px] leading-relaxed text-muted">
+                      {hasSession
+                        ? '登录后，在平台控制台复制 API Key 粘贴到这里；攻略页面提取到疑似 Key 时也会自动保存。'
+                        : '可以在登录完成后粘贴 API Key 保存；攻略提取到 Key 时会自动加密保存到本机。'}
                     </p>
-                    <div className="mt-2 flex gap-1.5">
+                    <div className="mt-2.5">
                       <Input
+                        ref={keyInputRef}
                         type="password"
                         value={keyInput}
                         onChange={(e) => setKeyInput(e.target.value)}
                         placeholder="粘贴平台 API Key"
-                        className="h-8 flex-1 text-xs"
+                        className="h-9 w-full text-xs"
                         autoComplete="off"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && keyInput.trim()) {
+                            e.preventDefault();
+                            if (importBaseUrl) void importPasskey();
+                            else void savePasskey();
+                          }
+                        }}
                       />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={keyBusy === 'save'}
-                        disabled={!keyInput.trim() || keyBusy === 'import'}
-                        onClick={() => void savePasskey()}
-                      >
-                        保存
-                      </Button>
                     </div>
-                    <div className="mt-2">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        className="w-full"
-                        loading={keyBusy === 'import'}
-                        disabled={!importBaseUrl || !keyInput.trim() || keyBusy === 'save'}
-                        onClick={() => void importPasskey()}
-                        title={importBaseUrl ? '保存密钥并一键创建供应商配置' : '缺少 API Base URL，无法导入'}
-                      >
-                        <Download className="h-3 w-3" /> 保存密钥并一键导入供应商
-                      </Button>
-                    </div>
+                    <Button
+                      variant="primary"
+                      className="mt-2 w-full"
+                      loading={keyBusy === 'import' || keyBusy === 'save'}
+                      disabled={!keyInput.trim() || !importBaseUrl}
+                      onClick={() => void importPasskey()}
+                      title={importBaseUrl ? '保存密钥并创建供应商配置' : '缺少 API Base URL，无法一键导入'}
+                    >
+                      <Download className="h-4 w-4" /> 保存并一键导入供应商
+                    </Button>
                     {!importBaseUrl ? (
-                      <p className="mt-1 text-[10.5px] leading-relaxed text-warn">
-                        该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。
-                      </p>
+                      <div className="mt-2 space-y-1.5">
+                        <p className="text-[10.5px] leading-relaxed text-warn">
+                          该活动/平台未登记 API Base URL，无法一键导入；请到「供应商」页手动添加。仍可先保存密钥：
+                        </p>
+                        <Button
+                          variant="secondary"
+                          className="w-full"
+                          loading={keyBusy === 'save'}
+                          disabled={!keyInput.trim()}
+                          onClick={() => void savePasskey()}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" /> 仅保存 API Key
+                        </Button>
+                      </div>
                     ) : null}
                   </>
                 )}
               </div>
             ) : null}
 
-            {/* 结果上报 */}
-            <div className="px-4 py-3.5">
-              <div className="mb-1.5 text-xs font-semibold text-fg">领取结果回报</div>
-              <p className="mb-2 text-[11px] leading-relaxed text-muted">
-                领取完成后回报结果：多次失败反馈会提醒后端复核该活动是否失效。上报只包含活动 ID、平台、成功/失败与备注，不包含任何账号密码或 Cookie。
-              </p>
-              <Textarea
-                value={reportNote}
-                onChange={(e) => setReportNote(e.target.value)}
-                rows={2}
-                maxLength={300}
-                placeholder="备注（可选）：例如已领取 100 万 tokens / 需要实名后可用"
-                className="text-xs"
-              />
-              <div className="mt-2 flex gap-2">
-                <Button
-                  variant="success"
-                  size="sm"
-                  className="flex-1"
-                  loading={reporting}
-                  disabled={!hasSession}
-                  onClick={() => void report(true)}
-                >
-                  <ThumbsUp className="h-3.5 w-3.5" /> 领取成功
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  className="flex-1"
-                  loading={reporting}
-                  disabled={!hasSession}
-                  onClick={() => void report(false)}
-                >
-                  <ThumbsDown className="h-3.5 w-3.5" /> 上报失效
-                </Button>
-              </div>
-              {!hasSession ? <p className="mt-1.5 text-[10.5px] text-faint">打开平台页面后即可上报结果。</p> : null}
-            </div>
+            {/* 高级选项：默认收起，避免干扰主流程 */}
+            <div className="px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                className="flex w-full items-center justify-between rounded-lg px-1 py-1.5 text-[11.5px] font-medium text-muted transition hover:bg-panel2 hover:text-fg"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <ListChecks className="h-3.5 w-3.5" /> 详细攻略步骤、日志与结果回报
+                </span>
+                {advancedOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
 
-            {/* 会话日志 */}
-            {session && session.logs.length > 0 ? (
-              <div className="mt-auto border-t border-line px-4 py-3">
-                <div className="mb-1.5 text-[11px] font-semibold text-muted">执行日志</div>
-                <div className="max-h-[150px] space-y-0.5 overflow-y-auto font-mono text-[10.5px] leading-relaxed">
-                  {[...session.logs].reverse().map((l, i) => (
-                    <div key={i} className="flex gap-1.5">
-                      <span className="shrink-0 text-faint">
-                        {new Date(l.at).toLocaleTimeString('zh-CN', { hour12: false })}
-                      </span>
-                      <span className={cn('min-w-0 break-words', l.level === 'error' ? 'text-bad' : l.level === 'warn' ? 'text-warn' : 'text-muted')}>
-                        {l.message}
-                      </span>
+              {advancedOpen ? (
+                <div className="mt-2.5 space-y-3">
+                  {/* 攻略选择与完整步骤 */}
+                  <div>
+                    <div className="mb-1.5 text-[11.5px] font-semibold text-fg">领取攻略</div>
+                    {selectedOffer.claim_playbooks.length > 1 ? (
+                      <Select
+                        value={String(playbookIndex)}
+                        onChange={(e) => {
+                          setPlaybookIndex(Number(e.target.value));
+                          setStepStates({});
+                        }}
+                        className="mb-2 h-7 w-full text-[11px]"
+                      >
+                        {selectedOffer.claim_playbooks.map((pb, i) => (
+                          <option key={pb.id ?? i} value={i}>
+                            {pb.platform || `攻略 ${i + 1}`}（{resolveClaimSteps(pb).length} 步）
+                          </option>
+                        ))}
+                      </Select>
+                    ) : null}
+                    {activePlaybook ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="violet">{playbookKindLabel(activePlaybook.kind)}</Badge>
+                          <span className="text-[11px] text-muted">{playbookSteps.length} 步</span>
+                          {activePlaybook.success_rate != null ? (
+                            <span className="text-[11px] text-muted">
+                              · 成功率 {Math.round(activePlaybook.success_rate * 100)}%
+                            </span>
+                          ) : null}
+                        </div>
+                        {activePlaybook.guide.length > 0 ? (
+                          <ul className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
+                            {activePlaybook.guide.map((g, i) => (
+                              <li key={i} className="flex gap-1.5">
+                                <span className="text-faint">{i + 1}.</span>
+                                <span>{g}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {playbookSteps.length > 0 ? (
+                          <ol className="space-y-1">
+                            {playbookSteps.map((step, i) => {
+                              const st = stepStates[i];
+                              const isCurrent = session?.currentStep === i;
+                              return (
+                                <li
+                                  key={i}
+                                  className={cn(
+                                    'flex items-start gap-2 rounded-md border px-2 py-1.5 text-[11.5px]',
+                                    st?.status === 'error'
+                                      ? 'border-bad/40 bg-bad/10'
+                                      : st?.status === 'waiting_human' || (isCurrent && isWaitingHuman)
+                                        ? 'border-warn/40 bg-warn/10'
+                                        : st?.status === 'ok'
+                                          ? 'border-ok/25 bg-ok/6'
+                                          : st?.status === 'running' || isCurrent
+                                            ? 'border-accent/40 bg-accent/10'
+                                            : 'border-line/70 bg-slate-50',
+                                  )}
+                                >
+                                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-panel2 font-mono text-[9.5px] text-muted">
+                                    {i + 1}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-medium text-fg">{stepActionLabel(step.action)}</span>
+                                      {st?.status === 'ok' ? (
+                                        <CheckCircle2 className="h-3 w-3 text-ok" />
+                                      ) : st?.status === 'running' ? (
+                                        <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                                      ) : st?.status === 'waiting_human' ? (
+                                        <Clock3 className="h-3 w-3 text-warn" />
+                                      ) : st?.status === 'error' ? (
+                                        <AlertTriangle className="h-3 w-3 text-bad" />
+                                      ) : null}
+                                    </div>
+                                    <div className="mt-0.5 break-all text-[11px] text-muted">
+                                      {step.action === 'human'
+                                        ? step.value || '人工完成登录/验证后点击继续'
+                                        : step.action === 'wait'
+                                          ? `等待 ${step.timeoutMs ?? step.value ?? 1000} ms`
+                                          : step.action === 'assertText'
+                                            ? `检查「${step.value ?? ''}」${step.selector ? ` @ ${step.selector}` : ''}`
+                                            : [
+                                                step.url || step.selector,
+                                                step.value && step.action === 'fill' ? `填写 ${step.value}` : '',
+                                                step.saveAs ? `→ ${step.saveAs}` : '',
+                                              ]
+                                                .filter(Boolean)
+                                                .join(' · ') || stepActionLabel(step.action)}
+                                    </div>
+                                    {st?.status === 'error' && st.message ? (
+                                      <div className="mt-1 text-[11px] leading-relaxed text-bad">{st.message}</div>
+                                    ) : null}
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] leading-relaxed text-muted">
+                        该活动暂无自动攻略，打开平台页面后按页面提示手动领取即可。
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 提取到的值 */}
+                  {session && session.extracted.length > 0 ? (
+                    <div>
+                      <div className="mb-1.5 text-[11.5px] font-semibold text-fg">从页面提取到的信息</div>
+                      <div className="space-y-1">
+                        {session.extracted.map((e, i) => (
+                          <div key={i} className="rounded-md border border-accent/25 bg-accent/6 px-2.5 py-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[10px] text-faint">{e.label}</div>
+                              <button
+                                type="button"
+                                className="text-[10px] text-accent hover:underline"
+                                onClick={() => {
+                                  setKeyInput(e.value);
+                                  focusKeyInput();
+                                }}
+                              >
+                                填入密钥框
+                              </button>
+                            </div>
+                            <div className="font-mono text-[11px] break-all text-accent">{e.value}</div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ))}
+                  ) : null}
+
+                  {/* 结果回报 */}
+                  <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
+                    <div className="mb-1 text-[11.5px] font-semibold text-fg">领取结果回报</div>
+                    <p className="mb-1.5 text-[10.5px] leading-relaxed text-muted">
+                      领取完成后回报结果，帮助后端判断活动是否仍有效（不含账号密码或 Cookie）。
+                    </p>
+                    <Textarea
+                      value={reportNote}
+                      onChange={(e) => setReportNote(e.target.value)}
+                      rows={2}
+                      maxLength={300}
+                      placeholder="备注（可选）：例如已领取 100 万 tokens"
+                      className="text-xs"
+                    />
+                    <div className="mt-1.5 flex gap-1.5">
+                      <Button
+                        variant="success"
+                        size="sm"
+                        className="flex-1"
+                        loading={reporting}
+                        disabled={!hasSession}
+                        onClick={() => void report(true)}
+                      >
+                        <ThumbsUp className="h-3 w-3" /> 领取成功
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        className="flex-1"
+                        loading={reporting}
+                        disabled={!hasSession}
+                        onClick={() => void report(false)}
+                      >
+                        <ThumbsDown className="h-3 w-3" /> 上报失效
+                      </Button>
+                    </div>
+                    {!hasSession ? (
+                      <p className="mt-1.5 text-[10.5px] text-faint">打开平台页面并完成登录后即可回报结果。</p>
+                    ) : null}
+                  </div>
+
+                  {/* 会话日志 */}
+                  {session && session.logs.length > 0 ? (
+                    <div>
+                      <div className="mb-1.5 text-[11px] font-semibold text-muted">执行日志</div>
+                      <div className="max-h-[150px] space-y-0.5 overflow-y-auto rounded-lg border border-line bg-slate-50 px-2.5 py-2 font-mono text-[10.5px] leading-relaxed">
+                        {[...session.logs].reverse().map((l, i) => (
+                          <div key={i} className="flex gap-1.5">
+                            <span className="shrink-0 text-faint">
+                              {new Date(l.at).toLocaleTimeString('zh-CN', { hour12: false })}
+                            </span>
+                            <span
+                              className={cn(
+                                'min-w-0 break-words',
+                                l.level === 'error' ? 'text-bad' : l.level === 'warn' ? 'text-warn' : 'text-muted',
+                              )}
+                            >
+                              {l.message}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </>
         ) : (
           <div className="flex h-full items-center justify-center p-5">
@@ -1477,6 +1731,7 @@ export function ClaimPage() {
           </div>
         )}
       </aside>
+
     </div>
   );
 }

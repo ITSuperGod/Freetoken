@@ -19,9 +19,10 @@ export interface ToastItem {
 interface UiState {
   page: PageId;
   setPage: (page: PageId) => void;
-  /** 领取页当前选中的活动（从情报卡片跳转时携带） */
+  /** 领取页当前选中的活动（从情报卡片跳转时携带）；autoStart 为 true 时自动打开登录页 */
   claimFocusOfferId: number | null;
-  openClaimForOffer: (offerId: number) => void;
+  claimAutoStart: boolean;
+  openClaimForOffer: (offerId: number, options?: { autoStart?: boolean }) => void;
   clearClaimFocus: () => void;
   /** 在「登录领取」的内嵌浏览器中打开链接（站内链接一键跳转） */
   claimGotoRequest: ClaimGotoRequest | null;
@@ -48,8 +49,14 @@ export const useUiStore = create<UiState>((set) => ({
   page: 'stats',
   setPage: (page) => set({ page }),
   claimFocusOfferId: null,
-  openClaimForOffer: (offerId) => set({ claimFocusOfferId: offerId, page: 'claim' }),
-  clearClaimFocus: () => set({ claimFocusOfferId: null }),
+  claimAutoStart: false,
+  openClaimForOffer: (offerId, options) =>
+    set({
+      claimFocusOfferId: offerId,
+      claimAutoStart: options?.autoStart === true,
+      page: 'claim',
+    }),
+  clearClaimFocus: () => set({ claimFocusOfferId: null, claimAutoStart: false }),
   claimGotoRequest: null,
   openUrlInClaim: (url, options) =>
     set({
