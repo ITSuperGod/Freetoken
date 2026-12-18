@@ -1,0 +1,22 @@
+{
+  "name": "freetoken",
+  "private": true,
+  "version": "0.1.0",
+  "description": "FreeToken — 免费大模型额度情报 + CC Switch 配置管理 + 本地网关桌面端",
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "dev": "pnpm --filter @freetoken/desktop dev",
+    "build": "pnpm --filter @freetoken/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

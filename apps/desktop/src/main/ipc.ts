@@ -1,0 +1,241 @@
+import { ipcMain, shell } from 'electron';
+import type { CustomAlias } from '@freetoken/core';
+import type {
+  AppInfo,
+  AppSettings,
+  ClaimReportInput,
+  ClaimStartInput,
+  ClientId,
+  ProviderSaveInput,
+  Rect,
+  UsageRange,
+} from '@shared/api';
+import { IPC } from '@shared/ipc';
+import type { ClaimService } from './claim-service';
+import type { ClientConfigService } from './client-configs';
+import type { GatewayManager } from './gateway-manager';
+import type { IntelService } from './intel-service';
+import type { ProviderService } from './providers';
+import type { SettingsService } from './settings';
+import type { UsageService } from './usage-service';
+
+export interface IpcDeps {
+  appInfo: AppInfo;
+  getWindow: () => Electron.BrowserWindow | null;
+  settings: SettingsService;
+  intel: IntelService;
+  providers: ProviderService;
+  gateway: GatewayManager;
+  usage: UsageService;
+  clients: ClientConfigService;
+  claim: ClaimService;
+}
+
+function num(v: unknown, name: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${name} 必须是数字`);
+  return n;
+}
+
+export function registerIpc(deps: IpcDeps): void {
+  const { settings, intel, providers, gateway, usage, clients, claim } = deps;
+
+  const handle = (channel: string, fn: (...args: any[]) => unknown | Promise<unknown>): void => {
+    ipcMain.handle(channel, async (_event, ...args) => fn(...args));
+  };
+
+  handle(IPC.appInfo, async () => deps.appInfo);
+  handle(IPC.appOpenExternal, async (url: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('只能打开 http/https 链接');
+    await shell.openExternal(url);
+  });
+  handle(IPC.appShowItem, async (filePath: unknown) => {
+    if (typeof filePath === 'string' && filePath) shell.showItemInFolder(filePath);
+  });
+
+  // ---------- 设置 ----------
+  handle(IPC.settingsGet, async () => settings.get());
+  handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
+    const before = settings.get();
+    const allowed: Array<keyof AppSettings> = [
+      'baseUrl',
+      'intelApiKey',
+      'gatewayToken',
+      'mode',
+      'gatewayPort',
+      'syncIntervalMinutes',
+      'autoStartGateway',
+    ];
+    const clean: Partial<AppSettings> = {};
+    for (const key of allowed) {
+      if (patch && Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== undefined) {
+        (clean as Record<string, unknown>)[key] = patch[key];
+      }
+    }
+    const after = settings.update(clean);
+
+    const needsRestart =
+      after.gatewayPort !== before.gatewayPort || after.gatewayToken !== before.gatewayToken;
+    if (needsRestart) {
+      if (after.autoStartGateway) void gateway.restart();
+    } else if (after.mode !== before.mode) {
+      gateway.setMode(after.mode);
+    }
+    if (after.baseUrl !== before.baseUrl || after.intelApiKey !== before.intelApiKey) {
+      void intel.syncNow(true);
+    }
+    if (after.syncIntervalMinutes !== before.syncIntervalMinutes) {
+      intel.reschedule();
+    }
+    return settings.get();
+  });
+
+  // ---------- 情报 ----------
+  handle(IPC.intelState, async () => intel.getState());
+  handle(IPC.intelSyncNow, async (force: unknown) => intel.syncNow(force === true));
+  handle(IPC.intelAnalyze, async (input: { url?: string; note?: string }) => {
+    if (!input || typeof input.url !== 'string') throw new Error('缺少链接');
+    return intel.analyze({ url: input.url, note: typeof input.note === 'string' ? input.note.slice(0, 250) : '' });
+  });
+  handle(IPC.intelSubmission, async (id: unknown) => intel.submission(num(id, 'id')));
+  handle(IPC.intelReport, async (input: ClaimReportInput) => {
+    if (!input || typeof input !== 'object') throw new Error('上报参数不正确');
+    if (input.kind !== 'claim' && input.kind !== 'probe') throw new Error('kind 必须是 claim 或 probe');
+    const clean: ClaimReportInput = {
+      offerId: input.offerId === null || input.offerId === undefined ? null : Number(input.offerId),
+      providerId: input.providerId === null || input.providerId === undefined ? null : Number(input.providerId),
+      platform: String(input.platform ?? '').slice(0, 100),
+      kind: input.kind,
+      ok: input.ok === true,
+      errorCode: input.errorCode ? String(input.errorCode).slice(0, 64) : null,
+      note: input.note ? String(input.note).slice(0, 500) : null,
+      meta: input.meta && typeof input.meta === 'object' ? input.meta : undefined,
+    };
+    return intel.report(clean, (entry) => {
+      claim.addClaimLog({
+        offerId: entry.offerId,
+        platform: entry.platform,
+        ok: entry.ok,
+        errorCode: entry.errorCode ?? null,
+        note: [entry.kind, entry.note].filter(Boolean).join(' · ') || null,
+      });
+    });
+  });
+
+  // ---------- 供应商 ----------
+  const applyGatewayConfig = () => gateway.applyConfig();
+  handle(IPC.providersList, async () => providers.list());
+  handle(IPC.providersSave, async (input: ProviderSaveInput) => {
+    if (!input || typeof input !== 'object') throw new Error('供应商数据不正确');
+    const list = providers.save(input);
+    applyGatewayConfig();
+    return list;
+  });
+  handle(IPC.providersRemove, async (id: unknown) => {
+    if (typeof id !== 'string' || !id) throw new Error('供应商 ID 不正确');
+    const list = providers.remove(id);
+    applyGatewayConfig();
+    return list;
+  });
+  handle(IPC.providersReorder, async (ids: unknown) => {
+    if (!Array.isArray(ids)) throw new Error('排序参数不正确');
+    const list = providers.reorder(ids.filter((x): x is string => typeof x === 'string'));
+    applyGatewayConfig();
+    return list;
+  });
+  handle(IPC.providersProbe, async (input: { providerId?: string; modelId?: string }) => {
+    if (!input || typeof input.providerId !== 'string' || typeof input.modelId !== 'string') {
+      throw new Error('缺少供应商或模型');
+    }
+    return gateway.probe(input.providerId, input.modelId);
+  });
+
+  // ---------- 自定义虚拟模型 ----------
+  handle(IPC.aliasesList, async () => providers.aliasList());
+  handle(IPC.aliasesSave, async (input: CustomAlias) => {
+    if (!input || typeof input !== 'object') throw new Error('别名数据不正确');
+    const list = providers.aliasSave(input);
+    applyGatewayConfig();
+    return list;
+  });
+  handle(IPC.aliasesRemove, async (id: unknown) => {
+    if (typeof id !== 'string') throw new Error('别名 ID 不正确');
+    const list = providers.aliasRemove(id);
+    applyGatewayConfig();
+    return list;
+  });
+
+  // ---------- 本地网关 ----------
+  handle(IPC.gatewayStatus, async () => gateway.getStatus());
+  handle(IPC.gatewayRuntime, async () => gateway.getState());
+  handle(IPC.gatewayLogs, async () => gateway.getLogs());
+  handle(IPC.gatewaySetMode, async (mode: unknown) => {
+    if (mode !== 'normal' && mode !== 'free') throw new Error('模式必须是 normal 或 free');
+    return gateway.setMode(mode);
+  });
+  handle(IPC.gatewayResetTarget, async (key: unknown, options?: { clearQuotaUsed?: boolean; recomputeQuota?: boolean }) => {
+    if (typeof key !== 'string' || !key) throw new Error('目标 key 不正确');
+    return gateway.resetTarget(key, options ?? {});
+  });
+  handle(IPC.gatewayResetAll, async () => gateway.resetAll());
+  handle(IPC.gatewaySetQuota, async (input: Parameters<GatewayManager['setQuota']>[0]) => {
+    if (!input || typeof input.providerId !== 'string' || typeof input.modelId !== 'string') {
+      throw new Error('额度参数不正确');
+    }
+    return gateway.setQuota(input);
+  });
+  handle(IPC.gatewayPreview, async (input: { model?: string; mode?: 'normal' | 'free' }) => {
+    const model = typeof input?.model === 'string' ? input.model : 'ft-auto';
+    return gateway.preview(model, input?.mode);
+  });
+  handle(IPC.gatewayRestart, async () => gateway.restart());
+
+  // ---------- 用量统计 ----------
+  handle(IPC.usageQuery, async (range: unknown) => {
+    const r: UsageRange = range === '7d' || range === '30d' || range === 'all' ? range : '24h';
+    return usage.query(r);
+  });
+  handle(IPC.usageClear, async () => {
+    usage.clear();
+  });
+
+  // ---------- 客户端配置（CC Switch） ----------
+  handle(IPC.clientsList, async () => clients.list());
+  handle(IPC.clientsPreview, async (clientId: ClientId, options?: { setDefaultModel?: boolean }) => clients.preview(clientId, options ?? {}));
+  handle(IPC.clientsApply, async (clientId: ClientId, options?: { setDefaultModel?: boolean }) => clients.apply(clientId, options ?? {}));
+  handle(IPC.clientsRemove, async (clientId: ClientId) => clients.remove(clientId));
+
+  // ---------- 登录 / 领取 ----------
+  handle(IPC.claimSession, async () => claim.sessionInfo());
+  handle(IPC.claimStart, async (input: ClaimStartInput, bounds: Rect) => {
+    if (!input || typeof input !== 'object') throw new Error('领取参数不正确');
+    return claim.start(input, bounds ?? { x: 0, y: 0, width: 0, height: 0 });
+  });
+  handle(IPC.claimSetBounds, async (rect: Rect) => {
+    if (!rect || typeof rect !== 'object') return;
+    claim.setBounds(rect);
+  });
+  handle(IPC.claimNavigate, async (action: unknown) => {
+    if (action !== 'back' && action !== 'forward' && action !== 'reload' && action !== 'stop' && action !== 'home') {
+      throw new Error('未知的导航操作');
+    }
+    await claim.navigate(action);
+  });
+  handle(IPC.claimContinue, async (input?: { value?: string }) => {
+    await claim.continue({ value: typeof input?.value === 'string' ? input.value : undefined });
+  });
+  handle(IPC.claimStop, async () => {
+    await claim.stop();
+  });
+  handle(IPC.claimRunPlaybook, async (input: { playbook?: { platform?: string; steps?: unknown[] }; variables?: Record<string, string> }) => {
+    if (!input || !input.playbook || !Array.isArray(input.playbook.steps)) throw new Error('缺少领取步骤');
+    // 异步执行，不阻塞 IPC 调用；进度通过 claim:event 推送
+    void claim
+      .runPlaybook({
+        playbook: input.playbook as never,
+        variables: input.variables && typeof input.variables === 'object' ? input.variables : {},
+      })
+      .catch(() => undefined);
+  });
+  handle(IPC.claimLogs, async (limit: unknown) => claim.claimLogs(Number.isFinite(Number(limit)) ? Number(limit) : 50));
+}

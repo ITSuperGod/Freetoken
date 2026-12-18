@@ -1,0 +1,153 @@
+# FreeToken Desktop 使用说明
+
+FreeToken Desktop 是一个 Electron 桌面端，把四件事放在一个窗口里完成：
+
+1. **免费额度情报**：同步自建 PHP 后端（或离线使用内置快照）的免费大模型 Token 活动、免费模型与平台信息，支持提交活动链接分析。
+2. **登录领取**：用独立会话的内嵌浏览器打开平台登录页，按领取攻略逐步执行；遇到登录、短信/邮箱验证、人机验证时暂停并由你手动完成。
+3. **客户端配置（CC Switch）**：一键把 OpenCode / Claude Code / Codex CLI 的模型配置指向本地网关，写入前自动备份，随时可移除。
+4. **本地智能路由网关**：客户端只认识虚拟模型 ID（`ft-auto` / `ft-free` 等），网关映射到真实上游模型、自动切换与冷却，并记录 token / 费用折线图。
+
+## 目录结构
+
+```
+apps/desktop        Electron 桌面端（主进程、预加载、渲染进程、内嵌网关入口、测试）
+packages/core       共享类型 / 路由引擎 / 情报 schema / 客户端配置构建器
+packages/gateway    Hono 本地网关（OpenAI 兼容 + Anthropic + Responses 协议转换与 SSE 翻译）
+backend             Laravel 12 + Filament 5 情报后端（见 docs/baota-deploy.md）
+contracts           后端 OpenAPI 契约
+docs                部署与使用文档
+```
+
+## 开发环境
+
+- Node.js 22+（开发使用 24）
+- pnpm 12（仓库根目录 `packageManager` 已固定）
+- Windows 打包需要能下载 Electron 与 NSIS 二进制；国内网络可设置镜像：
+
+```powershell
+$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
+$env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'
+```
+
+```bash
+pnpm install
+pnpm dev            # 启动 Electron（electron-vite dev）
+pnpm build          # 构建主进程 / preload / 渲染进程 / 网关到 apps/desktop/out
+pnpm typecheck      # 全 workspace 类型检查
+pnpm test           # core / gateway / desktop 单元测试
+pnpm lint           # ESLint
+pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/desktop/release
+```
+
+> 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `FreeToken-Setup-<version>-x64.exe`。尚未配置应用图标（使用 Electron 默认图标），也未配置代码签名。
+
+后端（可选）：把 `backend/` 按 `docs/baota-deploy.md` 部署到宝塔服务器，只需要在 `.env` 填一个 `DEEPSEEK_API_KEY`。桌面端在「设置」里填写后端地址（和可选的 `INTEL_API_KEY`）即可；不配置后端时情报、路由、客户端配置完全离线可用。
+
+## 页面与功能
+
+### 情报中心
+
+- 展示后端快照中的活动、免费模型、平台和截止时间，可按类型 / 平台 / 状态筛选。
+- 自动定时同步（默认 15 分钟，可在设置修改）；有增量事件与未读提示。
+- 首次启动使用打包内置的 `intel-snapshot.json`；后端不可达时保留本地缓存并显示离线提示。
+- 「分析链接」提交任意活动页 URL 给后端，后端用 DeepSeek Search/Fetch/Chat 抽取，审核后才会发布到快照。
+- 活动详情展示原文证据与领取攻略；过期或多次被上报失效的活动会被后端标记待复核。
+
+### 登录领取
+
+- 左侧选择活动或「手动打开平台登录」，右侧内嵌 `WebContentsView` 打开平台页面。
+- 每个平台使用独立持久化分区（`persist:platform-<slug>`），登录状态跨重启保留；不能读取你系统浏览器的 Cookie。
+- 攻略步骤支持 `goto / click / fill / wait / waitFor / assertText / extract / human`；`human` 步骤会暂停并显示提示，等你完成后点「继续」。
+- 不绕过验证码、不模拟破解风控；成功 / 失败会上报后端 `/api/v1/intel/reports`（离线时排队，联网后自动补报）。
+- 内嵌浏览器只允许 http/https 导航；页面内新窗口链接交给系统浏览器打开。
+
+### 客户端配置（CC Switch）
+
+| 客户端 | 配置文件 | 说明 |
+| --- | --- | --- |
+| OpenCode | `~/.config/opencode/opencode.json` | 写入 `provider.freetoken`（`@ai-sdk/openai-compatible`，baseURL 指向本地网关 `/v1`），可选将默认模型设为 `freetoken/auto` |
+| Claude Code | `~/.claude/settings.json` | 设置 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL=ft-auto` / `ANTHROPIC_SMALL_FAST_MODEL=ft-fast` |
+| Codex CLI | `~/.codex/config.toml` | 写入 `[model_providers.freetoken]`（`wire_api = "chat"`，base_url 指向本地网关 `/v1`） |
+| Gemini CLI | `~/.gemini/settings.json` | 仅展示手动配置参考（Claude/Gemini 的专用接口不在 V1 自动写入范围） |
+
+- 写入前显示差异预览（未保存变更），采用「临时文件 + rename」原子写入。
+- 原文件存在时先备份为 `<file>.freetoken-<时间戳>.bak`；重复写入内容未变化时不会产生新备份。
+- 原文件 JSON / TOML 解析失败时拒绝覆盖并报错，原文件保持不变。
+- 「移除 FreeToken 配置」只删除本工具写入的字段，不影响其它配置。
+
+### 模型路由与本地网关
+
+网关由 Electron `utilityProcess` 启动，只监听 `127.0.0.1`（默认端口 `18610`），使用本机 Token（`ft-local-` + 36 位十六进制）鉴权；请求头支持 `Authorization: Bearer <token>` 与 `x-api-key: <token>`。
+
+支持的入站接口：
+
+- OpenAI：`POST /v1/chat/completions`、`GET /v1/models`
+- Anthropic：`POST /v1/messages`、`POST /v1/messages/count_tokens`（含 SSE 与 `tool_use` 翻译）
+- OpenAI Responses：`POST /v1/responses`（含 `response.*` 事件流）
+- `GET /healthz`、`GET /`
+
+虚拟模型：
+
+| 模型 ID | 行为 |
+| --- | --- |
+| `ft-auto` / `auto` / `freetoken/auto` / `ft/auto` | 跟随当前模式：普通模式按供应商顺序，免费模式只用免费模型 |
+| `ft-free` | 始终只用勾选「免费」的模型，额度耗尽 / 限流自动换下一个；全部不可用时返回 429 `free_exhausted`，**绝不静默回退到付费模型** |
+| `ft-normal` | 始终按供应商优先级顺序使用所有已启用模型 |
+| `ft-fast` / `ft-smart` / `ft-reasoning` | 仅使用带对应标签的模型 |
+| `ft-x-<name>` | 用户自定义别名（可配置多个目标，按顺序路由） |
+| `<provider>/<model>` | 强制指定供应商的某个模型 |
+| 其它 | 按模型 ID 在所有已启用供应商中查找匹配项 |
+
+路由与响应头：
+
+- 响应头会带上 `x-freetoken-target`（`providerId/model`）、`x-freetoken-mode`、`x-freetoken-attempts`、`x-freetoken-model`（客户端请求的虚拟 ID）、`x-freetoken-provider`。
+- 上游响应体中的 `model` 字段会还原为客户端请求的虚拟模型 ID。
+- 普通模式：会话粘性 15 分钟；429 按 `retry-after` 冷却；402 / 额度类错误标记耗尽直到重置；401/403 标记凭证失效直到手动重置；404 冷却 5 分钟；5xx 指数退避；400 不冷却直接失败。
+- 免费模式：在免费模型间按优先级切换，并结合额度账本（可配置 tokens / requests / 金额、重置周期与时区、软限制比例）与观测用量；被限流或额度用尽自动切换下一个。
+- 运行状态持久化在本地数据库（重启后仍保留冷却与额度消耗），可在「模型路由」页查看原因、手动重置或修正额度。
+
+### 用量统计
+
+- 记录每次经网关的请求：请求模型、实际模型、供应商、模式、输入/输出/缓存 tokens、费用估算（按供应商配置的单价，CNY/USD 分列）、延迟、是否流式、尝试次数、状态与错误码。
+- 折线 / 柱状图：tokens 趋势、费用趋势、请求次数与成功数分布；可按 24 小时 / 7 天 / 30 天 / 全部切换。
+- 明细表：按供应商、模型、模式聚合，以及最近请求记录；支持清空。
+
+### 设置
+
+- 情报后端：Base URL、`X-Api-Key`、保存并测试、立即同步、同步间隔。
+- 本地网关：监听端口（1024–65535）、Token 显示/复制/重新生成、开机自动启动、保存并重启网关。
+- 数据目录与客户端配置路径、快速开始指引、安全说明。
+
+## 热键与交互说明
+
+- 网关 Token 首次启动自动生成并持久化；重新生成或修改端口后会自动重启网关，并更新客户端配置预览（已写入的客户端配置需重新点一次「一键写入配置」）。
+- 供应商 API Key 使用 Electron `safeStorage`（Windows DPAPI / macOS Keychain）加密后保存在本地 `secrets` 表；不可用时退化为本地 base64 编码并在安全说明中提示。渲染进程永远不会拿到明文 Key。
+
+## 数据与安全
+
+- 数据目录：Windows 为 `%APPDATA%\FreeToken`，macOS 为 `~/Library/Application Support/FreeToken`。核心数据库 `freetoken.sqlite`（sql.js WASM，内存运行、事务后原子写盘 `tmp + rename`，损坏时自动备份并以空库启动）。
+- 本地数据库存有：设置、加密后的密钥、供应商与模型、自定义别名、用量记录、运行状态与冷却、情报快照/事件缓存、分析提交缓存、待补报队列、领取日志。
+- 网关只监听 `127.0.0.1`，所有 `/v1/*` 与 `/healthz` 之外的业务接口都校验本地 Token。
+- 情报后端只接收链接分析请求与匿名领取成功/失败上报（平台、offer id、错误码、版本号等），不包含任何 API Key、Cookie 或对话内容。
+- 领取用内嵌浏览器启用 `sandbox` 与 `contextIsolation`，不注入脚本到平台页面，不读取或导出平台登录凭证。
+
+## 测试
+
+```bash
+pnpm --filter @freetoken/core test
+pnpm --filter @freetoken/gateway test
+pnpm --filter @freetoken/desktop test
+cd backend && php artisan test
+```
+
+- core：路由引擎、虚拟模型解析、情报 schema、客户端配置构建、用量聚合等。
+- gateway：OpenAI / Anthropic / Responses 协议与 SSE 翻译、重试切换、免费模式不回退付费、响应头与别名还原。
+- desktop：设置、密钥存储、供应商 CRUD、客户端配置写入/备份/回滚、用量统计、情报同步/离线队列等主进程服务（使用临时 sql.js 数据库与模拟 fetch）。
+
+## 常见问题
+
+- **端口被占用 / 网关启动失败**：在「模型路由」页查看网关日志，并在「设置」里换一个端口后保存重启。
+- **客户端连接 401**：确认客户端配置里的 Token 与「设置 → 本地网关」当前 Token 一致（重新生成 Token 后需要重新写入客户端配置）。
+- **免费模式报 `free_exhausted`**：所有免费模型都在冷却或额度耗尽，免费模式不会回退到付费模型；等待重置或到「模型路由 → 目标运行状态」手动重置 / 修正额度，或切到普通模式。
+- **客户端配置被手动改过**：在「客户端配置」页重新预览并写入即可，旧文件仍保留在 `.freetoken-*.bak` 备份中。
+- **应用图标**：把 `.ico` 放到 `apps/desktop/build/icon.ico` 后重新打包即可替换默认 Electron 图标。

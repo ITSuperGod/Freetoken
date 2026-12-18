@@ -1,0 +1,20 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+nodeLinker: hoisted
+minimumReleaseAge: 0
+
+onlyBuiltDependencies:
+  - '@swc/core'
+  - electron
+  - electron-winstaller
+  - esbuild
+  - '@tailwindcss/oxide'
+
+allowBuilds:
+  '@swc/core': true
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  '@tailwindcss/oxide': true

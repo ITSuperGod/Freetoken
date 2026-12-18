@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ProviderSaveInput } from '@shared/api';
+import { ProviderService } from '../src/main/providers';
+import { SecretStore } from '../src/main/secrets';
+import { openTestDb, type TestDb } from './helpers';
+
+describe('ProviderService', () => {
+  let ctx: TestDb;
+  let providers: ProviderService;
+
+  beforeEach(async () => {
+    ctx = await openTestDb();
+    providers = new ProviderService(ctx.db, new SecretStore(ctx.db));
+  });
+
+  afterEach(() => ctx.cleanup());
+
+  const baseInput: ProviderSaveInput = {
+    id: '',
+    name: 'DeepSeek',
+    slug: 'deepseek',
+    protocol: 'openai',
+    baseUrl: 'https://api.deepseek.com///',
+    apiKey: 'sk-secret-1234',
+    models: [
+      { id: 'deepseek-chat', free: false, tags: ['chat'], quota: null },
+      { id: 'deepseek-chat', label: 'dup' },
+      { id: ' deepseek-reasoner ', free: true, tags: [' free ', ''], quota: { value: 1000, unit: 'tokens', resetPeriod: 'daily', resetTz: 'Asia/Shanghai', softLimitRatio: 0.95 } },
+    ],
+    priority: 10,
+    enabled: true,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  };
+
+  it('validates base URL and API key on create', () => {
+    expect(() => providers.save({ ...baseInput, baseUrl: '' })).toThrow(/Base URL/);
+    expect(() => providers.save({ ...baseInput, baseUrl: 'not-a-url' })).toThrow(/Base URL/);
+    expect(() => providers.save({ ...baseInput, apiKey: '' })).toThrow(/API Key/);
+    expect(providers.list()).toHaveLength(0);
+  });
+
+  it('saves a provider, stores the key in secrets, and hides it from list()', () => {
+    const list = providers.save(baseInput as never);
+    expect(list).toHaveLength(1);
+    const p = list[0]!;
+    expect(p.id).toMatch(/^p_[a-f0-9]{8}$/);
+    expect(p.baseUrl).toBe('https://api.deepseek.com');
+    expect(p.apiKey).toBe('');
+    expect(p.hasApiKey).toBe(true);
+    expect(p.apiKeyLast4).toBe('1234');
+    expect(p.models.map((m) => m.id)).toEqual(['deepseek-chat', 'deepseek-reasoner']);
+    const reasoner = p.models[1]!;
+    expect(reasoner.free).toBe(true);
+    expect(reasoner.tags).toEqual(['free']);
+    expect(reasoner.quota?.value).toBe(1000);
+
+    const secret = ctx.db.get<{ value: string }>('SELECT value FROM secrets WHERE name = ?', [`provider:${p.id}:apiKey`]);
+    expect(secret?.value).toBeTruthy();
+    expect(secret?.value).not.toContain('sk-secret-1234');
+    expect(providers.get(p.id)?.apiKey).toBe('sk-secret-1234');
+    // 持久化数据中不包含明文 key
+    const row = ctx.db.get<{ data: string }>('SELECT data FROM providers WHERE id = ?', [p.id]);
+    expect(row?.data).not.toContain('sk-secret-1234');
+  });
+
+  it('keeps, replaces, and clears the API key on update', () => {
+    const created = providers.save(baseInput as never)[0]!;
+    // undefined 保留旧 key
+    providers.save({ ...created, name: 'Renamed', apiKey: undefined } as never);
+    expect(providers.get(created.id)?.apiKey).toBe('sk-secret-1234');
+    expect(providers.get(created.id)?.name).toBe('Renamed');
+
+    // 新 key 覆盖
+    providers.save({ ...created, apiKey: 'sk-new-9999' } as never);
+    expect(providers.get(created.id)?.apiKey).toBe('sk-new-9999');
+    expect(providers.get(created.id)?.apiKeyLast4).toBe('9999');
+
+    // null 清除
+    providers.save({ ...created, apiKey: null } as never);
+    expect(providers.get(created.id)?.apiKey).toBe('');
+    expect(providers.get(created.id)?.hasApiKey).toBe(false);
+  });
+
+  it('removes provider secrets and runtime states', () => {
+    const p = providers.save(baseInput as never)[0]!;
+    ctx.db.run('INSERT INTO runtime_states (key, data, updated_at) VALUES (?, ?, ?)', [`${p.id}:m`, '{}', Date.now()]);
+    providers.remove(p.id);
+    expect(providers.list()).toHaveLength(0);
+    expect(ctx.db.get('SELECT value FROM secrets WHERE name = ?', [`provider:${p.id}:apiKey`])).toBeUndefined();
+    expect(ctx.db.all('SELECT key FROM runtime_states')).toHaveLength(0);
+  });
+
+  it('reorders providers by priority and updates gatewaySnapshot', () => {
+    const a = providers.save({ ...baseInput, id: '', name: 'A', priority: 5, apiKey: 'k-a' } as never)[0]!;
+    const b = providers.save({ ...baseInput, id: '', name: 'B', priority: 1, apiKey: 'k-b' } as never)[0]!;
+    expect(providers.list().map((p) => p.name)).toEqual(['B', 'A']);
+
+    const reordered = providers.reorder([a.id, b.id]);
+    expect(reordered.map((p) => p.name)).toEqual(['A', 'B']);
+    expect(reordered.map((p) => p.priority)).toEqual([1, 2]);
+
+    const snap = providers.gatewaySnapshot('free');
+    expect(snap.mode).toBe('free');
+    expect(snap.providers.map((p) => p.name)).toEqual(['A', 'B']);
+    expect(snap.providers[0]!.apiKey).toBe('k-a');
+  });
+
+  it('creates, updates, lists and removes custom aliases', () => {
+    expect(() => providers.aliasSave({ id: 'bad', label: '', targets: ['p:m'] })).toThrow(/ft-x-/);
+    expect(() => providers.aliasSave({ id: 'ft-x-coding', label: '', targets: [] })).toThrow(/至少/);
+    const list = providers.aliasSave({ id: 'FT-X-Coding', label: ' 代码 ', targets: ['p1:m1', ' p2:m2 '] });
+    expect(list).toEqual([{ id: 'ft-x-coding', label: '代码', targets: ['p1:m1', 'p2:m2'] }]);
+    const updated = providers.aliasSave({ id: 'ft-x-coding', label: '', targets: ['p1:m1'] });
+    expect(updated[0]!.label).toBe('ft-x-coding');
+    expect(providers.aliasRemove('ft-x-coding')).toEqual([]);
+  });
+});

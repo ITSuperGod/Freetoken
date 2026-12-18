@@ -1,0 +1,581 @@
+openapi: 3.0.3
+info:
+  title: FreeToken Intel API
+  version: 1.0.0
+  description: |
+    FreeToken 自助情报后端对外接口契约（source of truth）。
+
+    数据流：
+    - 桌面端定时拉取 `GET /api/v1/intel/snapshot`（带 `version` 条件请求，命中返回 304）。
+    - 桌面端轮询 `GET /api/v1/intel/events?after=<cursor>` 获取增量事件。
+    - 桌面端提交链接 `POST /api/v1/intel/analyze`，由后端调用 DeepSeek Fetch/Chat 抽取为候选，管理员在 Filament 后台审核后才发布到快照。
+    - 桌面端上报探测/领取结果 `POST /api/v1/intel/reports`。
+
+    鉴权：
+    - 读接口（snapshot / events / submissions/{id}）默认公开。
+    - 写接口（analyze / reports）在服务端配置 `INTEL_API_KEY` 后必须携带 `X-Api-Key` 或 `Authorization: Bearer <key>`。
+servers:
+  - url: https://freetoken.example.com
+    description: 生产环境（替换为你的宝塔站点域名）
+  - url: http://localhost:8000
+    description: 本地开发
+tags:
+  - name: intel
+paths:
+  /api/v1/intel/snapshot:
+    get:
+      tags: [intel]
+      operationId: getSnapshot
+      summary: 获取最新情报快照
+      parameters:
+        - name: version
+          in: query
+          required: false
+          description: 客户端已缓存快照的 version；与当前一致时返回 304
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 最新快照
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotResponse'
+        '304':
+          description: 快照未变化
+  /api/v1/intel/events:
+    get:
+      tags: [intel]
+      operationId: listEvents
+      summary: 按游标拉取增量事件
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        '200':
+          description: 事件列表（按 id 升序）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventsResponse'
+  /api/v1/intel/analyze:
+    post:
+      tags: [intel]
+      operationId: analyzeLink
+      summary: 提交链接分析所属平台与活动
+      description: |
+        后端用 DeepSeek Fetch 抓取页面正文，再用 `deepseek-flash` 的 JSON Output 抽取平台/活动/证据句，
+        证据句必须逐字出现在正文中才会入库。结果进入待审核候选池，不会直接发布。
+        同一 canonical URL 已完成分析时直接复用结果，不重复消耗 DeepSeek 调用次数。
+      security:
+        - ApiKeyHeader: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: 仅支持 http/https
+                note:
+                  type: string
+                  maxLength: 250
+                sync:
+                  type: boolean
+                  default: false
+                  description: true 时同步完成分析后再返回（最长约 2 分钟）
+      responses:
+        '200':
+          description: 同步分析完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResponse'
+        '202':
+          description: 已入队（异步分析）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/intel/submissions/{id}:
+    get:
+      tags: [intel]
+      operationId: getSubmission
+      summary: 查询提交的分析状态与候选
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 分析结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/intel/reports:
+    post:
+      tags: [intel]
+      operationId: createReport
+      summary: 上报探测/领取结果
+      description: 同一活动 24 小时内 >= 3 条失败且无成功记录时，后端将活动标记为 stale 并产生 offer_flagged 事件。
+      security:
+        - ApiKeyHeader: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, ok]
+              properties:
+                kind:
+                  type: string
+                  enum: [probe, claim]
+                ok:
+                  type: boolean
+                offer_id:
+                  type: integer
+                  nullable: true
+                provider_id:
+                  type: integer
+                  nullable: true
+                error_code:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+                region:
+                  type: string
+                  maxLength: 32
+                  nullable: true
+                app_version:
+                  type: string
+                  maxLength: 32
+                  nullable: true
+                meta:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '201':
+          description: 已记录
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+components:
+  securitySchemes:
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    BearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Unauthorized:
+      description: 未提供或提供了错误的 API Key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: 触发限流（写接口 60 次/分钟/IP）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+    SnapshotResponse:
+      type: object
+      required: [version, generated_at, providers, offers, prices, events_cursor]
+      properties:
+        version:
+          type: string
+          description: 快照内容 sha256
+        generated_at:
+          type: string
+          format: date-time
+        events_cursor:
+          type: integer
+          description: 生成快照时的最新事件 id，客户端可从此游标开始拉取事件
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Provider'
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Price'
+    Provider:
+      type: object
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        name:
+          type: string
+        name_en:
+          type: string
+          nullable: true
+        website:
+          type: string
+          nullable: true
+        docs_url:
+          type: string
+          nullable: true
+        console_url:
+          type: string
+          nullable: true
+        api_base_url:
+          type: string
+          nullable: true
+        protocol:
+          type: string
+          enum: [openai, anthropic, gemini, other]
+        status:
+          type: string
+          enum: [active, paused, deprecated]
+        regions:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        domains:
+          type: array
+          items:
+            type: string
+        aliases:
+          type: array
+          items:
+            type: string
+    Offer:
+      type: object
+      properties:
+        id:
+          type: integer
+        provider_slug:
+          type: string
+        provider_name:
+          type: string
+        kind:
+          type: string
+          enum: [permanent_free, daily_quota, monthly_quota, signup_credit, voucher, coupon, event, other]
+        title:
+          type: string
+        summary:
+          type: string
+          nullable: true
+        quota:
+          type: object
+          properties:
+            value:
+              type: number
+              nullable: true
+            unit:
+              type: string
+              nullable: true
+            reset_period:
+              type: string
+              nullable: true
+              enum: [one_time, daily, monthly, rolling, permanent, unknown, null]
+            reset_tz:
+              type: string
+              nullable: true
+        free_models:
+          type: array
+          items:
+            type: string
+        eligibility:
+          type: object
+          additionalProperties: true
+        rate_limits:
+          type: object
+          additionalProperties: true
+        api_base_url:
+          type: string
+          nullable: true
+        protocol:
+          type: string
+          nullable: true
+        starts_at:
+          type: string
+          nullable: true
+          description: YYYY-MM-DD
+        ends_at:
+          type: string
+          nullable: true
+          description: YYYY-MM-DD
+        status:
+          type: string
+          enum: [verified, stale, expired, archived, candidate]
+        confidence:
+          type: number
+          nullable: true
+        last_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        source_url:
+          type: string
+          nullable: true
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evidence'
+        claim_playbooks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimPlaybook'
+    Evidence:
+      type: object
+      properties:
+        url:
+          type: string
+        quote:
+          type: string
+          description: 原页面逐字摘录
+        fetched_at:
+          type: string
+          format: date-time
+          nullable: true
+    ClaimPlaybook:
+      type: object
+      properties:
+        id:
+          type: integer
+        platform:
+          type: string
+        kind:
+          type: string
+          enum: [api, browser, manual]
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              action:
+                type: string
+                enum: [goto, click, fill, wait, waitFor, assertText, extract, human]
+              selector:
+                type: string
+              value:
+                type: string
+              url:
+                type: string
+              timeoutMs:
+                type: number
+              saveAs:
+                type: string
+        guide:
+          type: array
+          items:
+            type: string
+        adapter_version:
+          type: string
+        last_tested_at:
+          type: string
+          format: date-time
+          nullable: true
+        success_rate:
+          type: number
+          nullable: true
+    Price:
+      type: object
+      properties:
+        provider_slug:
+          type: string
+        model_id:
+          type: string
+        currency:
+          type: string
+          enum: [CNY, USD]
+        input_per_1m:
+          type: number
+          nullable: true
+        output_per_1m:
+          type: number
+          nullable: true
+        cache_read_per_1m:
+          type: number
+          nullable: true
+        cache_write_per_1m:
+          type: number
+          nullable: true
+        valid_from:
+          type: string
+          nullable: true
+    EventsResponse:
+      type: object
+      required: [cursor, events]
+      properties:
+        cursor:
+          type: integer
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntelEvent'
+    IntelEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [offer_created, offer_updated, provider_created, offer_flagged]
+        title:
+          type: string
+        provider_id:
+          type: integer
+          nullable: true
+        offer_id:
+          type: integer
+          nullable: true
+        payload:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    Submission:
+      type: object
+      properties:
+        id:
+          type: integer
+        url:
+          type: string
+        source:
+          type: string
+          enum: [link, search, source]
+        note:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [pending, analyzing, completed, failed]
+        error:
+          type: string
+          nullable: true
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+    Candidate:
+      type: object
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        provider_slug:
+          type: string
+          nullable: true
+        provider_name:
+          type: string
+          nullable: true
+        is_new_provider:
+          type: boolean
+        kind:
+          type: string
+        title:
+          type: string
+        confidence:
+          type: number
+          nullable: true
+        evidence_verified:
+          type: boolean
+        payload:
+          type: object
+          additionalProperties: true
+    AnalyzeResponse:
+      type: object
+      required: [submission, candidates, review_url]
+      properties:
+        submission:
+          $ref: '#/components/schemas/Submission'
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/Candidate'
+        review_url:
+          type: string
+          format: uri

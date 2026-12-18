@@ -1,0 +1,723 @@
+{
+    "version": "b5d233af62cc5580eb741fb7f8bcfb1b7c00e8ef07ba5f5cc70a4bd0e4400d6d",
+    "generated_at": "2026-12-18T07:07:56+00:00",
+    "providers": [
+        {
+            "id": 1,
+            "slug": "siliconflow",
+            "name": "硅基流动",
+            "name_en": "SiliconFlow",
+            "website": "https://cloud.siliconflow.cn",
+            "docs_url": "https://docs.siliconflow.cn",
+            "console_url": "https://cloud.siliconflow.cn/account/ak",
+            "api_base_url": "https://api.siliconflow.cn/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "siliconflow.cn",
+                "siliconflow.com"
+            ],
+            "aliases": [
+                "Silicon Flow",
+                "SiliconFlow",
+                "硅基流动"
+            ]
+        },
+        {
+            "id": 2,
+            "slug": "openrouter",
+            "name": "OpenRouter",
+            "name_en": "OpenRouter",
+            "website": "https://openrouter.ai",
+            "docs_url": "https://openrouter.ai/docs",
+            "console_url": "https://openrouter.ai/keys",
+            "api_base_url": "https://openrouter.ai/api/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "聚合路由",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "openrouter.ai"
+            ],
+            "aliases": [
+                "OpenRouter"
+            ]
+        },
+        {
+            "id": 3,
+            "slug": "deepseek",
+            "name": "DeepSeek 深度求索",
+            "name_en": "DeepSeek",
+            "website": "https://www.deepseek.com",
+            "docs_url": "https://api-docs.deepseek.com/zh-cn/",
+            "console_url": "https://platform.deepseek.com/api_keys",
+            "api_base_url": "https://api.deepseek.com",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "deepseek.cn",
+                "deepseek.com"
+            ],
+            "aliases": [
+                "DeepSeek",
+                "DeepSeek 深度求索",
+                "深度求索"
+            ]
+        },
+        {
+            "id": 4,
+            "slug": "zhipu",
+            "name": "智谱 AI",
+            "name_en": "Zhipu AI BigModel",
+            "website": "https://www.bigmodel.cn",
+            "docs_url": "https://docs.bigmodel.cn",
+            "console_url": "https://open.bigmodel.cn/usercenter/apikeys",
+            "api_base_url": "https://open.bigmodel.cn/api/paas/v4",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "bigmodel.cn",
+                "z.ai",
+                "zhipuai.cn"
+            ],
+            "aliases": [
+                "BigModel",
+                "GLM",
+                "Zhipu",
+                "Zhipu AI BigModel",
+                "智谱",
+                "智谱 AI",
+                "智谱AI"
+            ]
+        },
+        {
+            "id": 5,
+            "slug": "moonshot",
+            "name": "月之暗面 Kimi",
+            "name_en": "Moonshot AI",
+            "website": "https://platform.moonshot.cn",
+            "docs_url": "https://platform.moonshot.cn/docs",
+            "console_url": "https://platform.moonshot.cn/console/api-keys",
+            "api_base_url": "https://api.moonshot.cn/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "kimi.com",
+                "kimi.moonshot.cn",
+                "moonshot.cn"
+            ],
+            "aliases": [
+                "Kimi",
+                "Kimi开放平台",
+                "Moonshot",
+                "Moonshot AI",
+                "月之暗面",
+                "月之暗面 Kimi"
+            ]
+        },
+        {
+            "id": 6,
+            "slug": "aliyun-bailian",
+            "name": "阿里云百炼",
+            "name_en": "Alibaba Cloud Bailian",
+            "website": "https://bailian.console.aliyun.com",
+            "docs_url": "https://help.aliyun.com/zh/model-studio/",
+            "console_url": "https://bailian.console.aliyun.com",
+            "api_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "aliyun.com",
+                "aliyuncs.com"
+            ],
+            "aliases": [
+                "Alibaba Cloud Bailian",
+                "DashScope",
+                "Qwen",
+                "百炼",
+                "通义",
+                "通义千问",
+                "阿里云百炼"
+            ]
+        },
+        {
+            "id": 7,
+            "slug": "volcengine",
+            "name": "火山引擎 火山方舟",
+            "name_en": "Volcengine Ark",
+            "website": "https://www.volcengine.com/product/ark",
+            "docs_url": "https://www.volcengine.com/docs/82379",
+            "console_url": "https://console.volcengine.com/ark",
+            "api_base_url": "https://ark.cn-beijing.volces.com/api/v3",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "volcengine.cn",
+                "volcengine.com",
+                "volces.com"
+            ],
+            "aliases": [
+                "Ark",
+                "Doubao",
+                "Volcengine",
+                "Volcengine Ark",
+                "方舟",
+                "火山引擎",
+                "火山引擎 火山方舟",
+                "火山方舟",
+                "豆包"
+            ]
+        },
+        {
+            "id": 8,
+            "slug": "modelscope",
+            "name": "魔搭社区 ModelScope",
+            "name_en": "ModelScope",
+            "website": "https://modelscope.cn",
+            "docs_url": "https://modelscope.cn/docs",
+            "console_url": "https://modelscope.cn/my/myaccesstoken",
+            "api_base_url": "https://api-inference.modelscope.cn/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "modelscope.ai",
+                "modelscope.cn"
+            ],
+            "aliases": [
+                "ModelScope",
+                "魔搭",
+                "魔搭社区 ModelScope"
+            ]
+        },
+        {
+            "id": 9,
+            "slug": "groq",
+            "name": "Groq",
+            "name_en": "Groq",
+            "website": "https://groq.com",
+            "docs_url": "https://console.groq.com/docs",
+            "console_url": "https://console.groq.com/keys",
+            "api_base_url": "https://api.groq.com/openai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "groq.com"
+            ],
+            "aliases": [
+                "Groq",
+                "Groq Cloud"
+            ]
+        },
+        {
+            "id": 10,
+            "slug": "google-ai-studio",
+            "name": "Google AI Studio (Gemini)",
+            "name_en": "Google AI Studio",
+            "website": "https://aistudio.google.com",
+            "docs_url": "https://ai.google.dev/gemini-api/docs",
+            "console_url": "https://aistudio.google.com/apikey",
+            "api_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "ai.google.dev",
+                "aistudio.google.com",
+                "googleapis.com"
+            ],
+            "aliases": [
+                "AI Studio",
+                "Gemini",
+                "Google AI Studio",
+                "Google AI Studio (Gemini)",
+                "谷歌 Gemini"
+            ]
+        },
+        {
+            "id": 11,
+            "slug": "cerebras",
+            "name": "Cerebras",
+            "name_en": "Cerebras Inference",
+            "website": "https://www.cerebras.ai",
+            "docs_url": "https://inference-docs.cerebras.ai",
+            "console_url": "https://cloud.cerebras.ai",
+            "api_base_url": "https://api.cerebras.ai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "cerebras.ai"
+            ],
+            "aliases": [
+                "Cerebras",
+                "Cerebras Inference"
+            ]
+        },
+        {
+            "id": 12,
+            "slug": "sambanova",
+            "name": "SambaNova Cloud",
+            "name_en": "SambaNova Cloud",
+            "website": "https://cloud.sambanova.ai",
+            "docs_url": "https://docs.sambanova.ai",
+            "console_url": "https://cloud.sambanova.ai/apis",
+            "api_base_url": "https://api.sambanova.ai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "sambanova.ai"
+            ],
+            "aliases": [
+                "SambaNova",
+                "SambaNova Cloud"
+            ]
+        },
+        {
+            "id": 13,
+            "slug": "mistral",
+            "name": "Mistral AI",
+            "name_en": "Mistral AI",
+            "website": "https://mistral.ai",
+            "docs_url": "https://docs.mistral.ai",
+            "console_url": "https://console.mistral.ai/api-keys",
+            "api_base_url": "https://api.mistral.ai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "mistral.ai"
+            ],
+            "aliases": [
+                "Mistral",
+                "Mistral AI"
+            ]
+        },
+        {
+            "id": 14,
+            "slug": "baidu-qianfan",
+            "name": "百度千帆",
+            "name_en": "Baidu Qianfan",
+            "website": "https://qianfan.cloud.baidu.com",
+            "docs_url": "https://cloud.baidu.com/doc/qianfan-api/index.html",
+            "console_url": "https://console.bce.baidu.com/qianfan",
+            "api_base_url": "https://qianfan.baidubce.com/v2",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "baidubce.com",
+                "cloud.baidu.com",
+                "yiyan.baidu.com"
+            ],
+            "aliases": [
+                "Baidu Qianfan",
+                "ERNIE",
+                "Qianfan",
+                "千帆",
+                "文心",
+                "文心一言",
+                "百度千帆"
+            ]
+        },
+        {
+            "id": 15,
+            "slug": "xai",
+            "name": "xAI (Grok)",
+            "name_en": "xAI",
+            "website": "https://x.ai",
+            "docs_url": "https://docs.x.ai",
+            "console_url": "https://console.x.ai",
+            "api_base_url": "https://api.x.ai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "x.ai"
+            ],
+            "aliases": [
+                "Grok",
+                "xAI",
+                "xAI (Grok)"
+            ]
+        },
+        {
+            "id": 16,
+            "slug": "nvidia-nim",
+            "name": "NVIDIA NIM",
+            "name_en": "NVIDIA NIM",
+            "website": "https://build.nvidia.com",
+            "docs_url": "https://docs.api.nvidia.com",
+            "console_url": "https://build.nvidia.com",
+            "api_base_url": "https://integrate.api.nvidia.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "build.nvidia.com",
+                "nvidia.com"
+            ],
+            "aliases": [
+                "NIM",
+                "NVIDIA",
+                "NVIDIA NIM",
+                "英伟达"
+            ]
+        },
+        {
+            "id": 17,
+            "slug": "together-ai",
+            "name": "Together AI",
+            "name_en": "Together AI",
+            "website": "https://www.together.ai",
+            "docs_url": "https://docs.together.ai",
+            "console_url": "https://api.together.ai/settings/api-keys",
+            "api_base_url": "https://api.together.xyz/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "together.ai",
+                "together.xyz"
+            ],
+            "aliases": [
+                "Together",
+                "Together AI"
+            ]
+        },
+        {
+            "id": 18,
+            "slug": "hyperbolic",
+            "name": "Hyperbolic",
+            "name_en": "Hyperbolic",
+            "website": "https://www.hyperbolic.ai",
+            "docs_url": "https://docs.hyperbolic.xyz",
+            "console_url": "https://app.hyperbolic.xyz",
+            "api_base_url": "https://api.hyperbolic.xyz/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "hyperbolic.ai",
+                "hyperbolic.xyz"
+            ],
+            "aliases": [
+                "Hyperbolic"
+            ]
+        },
+        {
+            "id": 19,
+            "slug": "nebius",
+            "name": "Nebius AI Studio",
+            "name_en": "Nebius AI Studio",
+            "website": "https://studio.nebius.com",
+            "docs_url": "https://docs.nebius.com",
+            "console_url": "https://studio.nebius.com",
+            "api_base_url": "https://api.studio.nebius.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "nebius.com"
+            ],
+            "aliases": [
+                "Nebius",
+                "Nebius AI Studio"
+            ]
+        },
+        {
+            "id": 20,
+            "slug": "novita",
+            "name": "Novita AI",
+            "name_en": "Novita AI",
+            "website": "https://novita.ai",
+            "docs_url": "https://novita.ai/docs",
+            "console_url": "https://novita.ai/settings/key-management",
+            "api_base_url": "https://api.novita.ai/v3/openai",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "novita.ai"
+            ],
+            "aliases": [
+                "Novita",
+                "Novita AI"
+            ]
+        },
+        {
+            "id": 21,
+            "slug": "minimax",
+            "name": "MiniMax 开放平台",
+            "name_en": "MiniMax",
+            "website": "https://platform.minimaxi.com",
+            "docs_url": "https://platform.minimaxi.com/docs",
+            "console_url": "https://platform.minimaxi.com/user-center/basic-information/interface-key",
+            "api_base_url": "https://api.minimaxi.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "minimax.chat",
+                "minimax.io",
+                "minimaxi.com"
+            ],
+            "aliases": [
+                "MiniMax",
+                "MiniMax 开放平台",
+                "海螺AI",
+                "稀宇科技"
+            ]
+        },
+        {
+            "id": 22,
+            "slug": "stepfun",
+            "name": "阶跃星辰",
+            "name_en": "StepFun",
+            "website": "https://platform.stepfun.com",
+            "docs_url": "https://platform.stepfun.com/docs",
+            "console_url": "https://platform.stepfun.com/interface-key",
+            "api_base_url": "https://api.stepfun.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "stepfun.cn",
+                "stepfun.com"
+            ],
+            "aliases": [
+                "Step",
+                "StepFun",
+                "阶跃星辰"
+            ]
+        },
+        {
+            "id": 23,
+            "slug": "tencent-hunyuan",
+            "name": "腾讯混元",
+            "name_en": "Tencent Hunyuan",
+            "website": "https://hunyuan.tencent.com",
+            "docs_url": "https://cloud.tencent.com/document/product/1729",
+            "console_url": "https://console.cloud.tencent.com/hunyuan",
+            "api_base_url": "https://api.hunyuan.cloud.tencent.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "cloud.tencent.com",
+                "hunyuan.tencent.com"
+            ],
+            "aliases": [
+                "Hunyuan",
+                "Tencent Hunyuan",
+                "混元",
+                "腾讯混元"
+            ]
+        },
+        {
+            "id": 24,
+            "slug": "xfyun-spark",
+            "name": "讯飞星火",
+            "name_en": "iFLYTEK Spark",
+            "website": "https://xinghuo.xfyun.cn",
+            "docs_url": "https://www.xfyun.cn/doc/spark/",
+            "console_url": "https://console.xfyun.cn",
+            "api_base_url": "https://spark-api-open.xf-yun.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "xfyun.cn",
+                "xinghuo.xfyun.cn"
+            ],
+            "aliases": [
+                "Spark",
+                "iFLYTEK",
+                "iFLYTEK Spark",
+                "星火",
+                "讯飞",
+                "讯飞星火"
+            ]
+        },
+        {
+            "id": 25,
+            "slug": "baichuan",
+            "name": "百川智能",
+            "name_en": "Baichuan AI",
+            "website": "https://platform.baichuan-ai.com",
+            "docs_url": "https://platform.baichuan-ai.com/docs",
+            "console_url": "https://platform.baichuan-ai.com/console/apikey",
+            "api_base_url": "https://api.baichuan-ai.com/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "国内",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "baichuan-ai.com"
+            ],
+            "aliases": [
+                "Baichuan",
+                "Baichuan AI",
+                "百川",
+                "百川智能"
+            ]
+        },
+        {
+            "id": 26,
+            "slug": "cloudflare",
+            "name": "Cloudflare Workers AI",
+            "name_en": "Cloudflare Workers AI",
+            "website": "https://workers.cloudflare.com",
+            "docs_url": "https://developers.cloudflare.com/workers-ai/",
+            "console_url": "https://dash.cloudflare.com",
+            "api_base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外",
+                "OpenAI兼容"
+            ],
+            "domains": [
+                "cloudflare.com"
+            ],
+            "aliases": [
+                "Cloudflare",
+                "Cloudflare Workers AI",
+                "Workers AI"
+            ]
+        },
+        {
+            "id": 27,
+            "slug": "cohere",
+            "name": "Cohere",
+            "name_en": "Cohere",
+            "website": "https://cohere.com",
+            "docs_url": "https://docs.cohere.com",
+            "console_url": "https://dashboard.cohere.com/api-keys",
+            "api_base_url": "https://api.cohere.com/v2",
+            "protocol": "openai",
+            "status": "active",
+            "regions": [],
+            "tags": [
+                "海外"
+            ],
+            "domains": [
+                "cohere.com"
+            ],
+            "aliases": [
+                "Cohere",
+                "Command"
+            ]
+        }
+    ],
+    "offers": [],
+    "prices": [],
+    "events_cursor": 0
+}

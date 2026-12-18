@@ -1,0 +1,537 @@
+import crypto from 'node:crypto';
+import { session, shell, WebContentsView, type BrowserWindow } from 'electron';
+import type { ClaimPlaybook, ClaimStep } from '@freetoken/core';
+import type {
+  ClaimExtractedValue,
+  ClaimLogEntry,
+  ClaimSessionInfo,
+  ClaimStartInput,
+  ClaimStateEvent,
+  Rect,
+} from '@shared/api';
+import type { AppDatabase } from './db';
+
+export interface ClaimServiceOptions {
+  db: AppDatabase;
+  getWindow: () => BrowserWindow | null;
+  onEvent: (event: ClaimStateEvent) => void;
+}
+
+function sanitizeKey(input: string): string {
+  return input.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').slice(0, 48) || 'platform';
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+class StepError extends Error {}
+
+export class ClaimService {
+  private view: WebContentsView | null = null;
+  private win: BrowserWindow | null = null;
+  private state: ClaimSessionInfo | null = null;
+  private humanResolver: ((value?: string) => void) | null = null;
+  private running = false;
+  private cancelRequested = false;
+  private lastBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
+
+  constructor(private readonly opts: ClaimServiceOptions) {}
+
+  sessionInfo(): ClaimSessionInfo | null {
+    return this.state ? structuredClone(this.state) : null;
+  }
+
+  private emit(step?: ClaimStateEvent['step']): void {
+    try {
+      this.opts.onEvent({ type: 'state', session: this.sessionInfo(), ...(step ? { step } : {}) });
+    } catch {
+      // ignore
+    }
+  }
+
+  private log(level: 'info' | 'warn' | 'error', message: string): void {
+    if (!this.state) return;
+    this.state.logs.push({ at: Date.now(), level, message });
+    if (this.state.logs.length > 100) this.state.logs.splice(0, this.state.logs.length - 100);
+  }
+
+  private syncNav(): void {
+    if (!this.state || !this.view) return;
+    const wc = this.view.webContents;
+    try {
+      this.state.url = wc.getURL() || this.state.url;
+      this.state.canGoBack = wc.navigationHistory.canGoBack();
+      this.state.canGoForward = wc.navigationHistory.canGoForward();
+      this.state.loading = wc.isLoading();
+    } catch {
+      // webContents 已销毁
+    }
+  }
+
+  private clampBounds(rect: Rect): Rect | null {
+    const win = this.win;
+    if (!win) return null;
+    const size = win.getContentSize();
+    const winW = size[0] ?? 0;
+    const winH = size[1] ?? 0;
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 20 || height < 20) return null;
+    const x = Math.min(Math.max(0, Math.round(rect.x)), Math.max(0, winW - 20));
+    const y = Math.min(Math.max(0, Math.round(rect.y)), Math.max(0, winH - 20));
+    return {
+      x,
+      y,
+      width: Math.max(20, Math.min(width, winW - x)),
+      height: Math.max(20, Math.min(height, winH - y)),
+    };
+  }
+
+  private destroyView(emitNull = true): void {
+    this.cancelRequested = true;
+    if (this.humanResolver) {
+      const resolve = this.humanResolver;
+      this.humanResolver = null;
+      resolve(undefined);
+    }
+    const view = this.view;
+    this.view = null;
+    if (view) {
+      try {
+        if (this.win && !this.win.isDestroyed()) this.win.contentView.removeChildView(view);
+      } catch {
+        // ignore
+      }
+      try {
+        view.webContents.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.running = false;
+    this.state = null;
+    if (emitNull) this.emit();
+  }
+
+  async start(input: ClaimStartInput, bounds: Rect): Promise<ClaimSessionInfo> {
+    const win = this.opts.getWindow();
+    if (!win) throw new Error('主窗口不存在');
+    this.destroyView(false);
+    this.win = win;
+    this.cancelRequested = false;
+
+    let startUrl = (input.startUrl ?? '').trim();
+    if (!/^https?:\/\//i.test(startUrl)) startUrl = `https://${startUrl}`;
+    try {
+      new URL(startUrl);
+    } catch {
+      throw new Error('平台网址格式不正确');
+    }
+
+    const partitionKey = sanitizeKey(input.partitionKey ?? input.providerSlug ?? 'platform');
+    const partition = `persist:platform-${partitionKey}`;
+    const ses = session.fromPartition(partition);
+    ses.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
+    });
+    ses.setPermissionCheckHandler((_wc, permission) => permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
+
+    const view = new WebContentsView({
+      webPreferences: {
+        partition,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        spellcheck: false,
+      },
+    });
+    try {
+      view.setBackgroundColor('#ffffff');
+    } catch {
+      // 某些平台不支持背景色
+    }
+    this.view = view;
+    win.contentView.addChildView(view);
+    const clamped = this.clampBounds(bounds);
+    this.lastBounds = clamped ?? { x: 0, y: 0, width: 0, height: 0 };
+    if (clamped) {
+      view.setBounds(clamped);
+      view.setVisible(true);
+    } else {
+      view.setVisible(false);
+    }
+
+    this.state = {
+      id: `cls_${crypto.randomBytes(6).toString('hex')}`,
+      offerId: input.offerId,
+      providerSlug: input.providerSlug,
+      title: input.title || input.providerSlug,
+      startUrl,
+      url: startUrl,
+      loading: true,
+      canGoBack: false,
+      canGoForward: false,
+      status: 'ready',
+      playbookName: null,
+      currentStep: null,
+      totalSteps: input.playbook?.steps.length ?? 0,
+      humanMessage: null,
+      vars: {},
+      extracted: [],
+      error: null,
+      logs: [],
+    };
+    this.log('info', `打开 ${startUrl}`);
+
+    const wc = view.webContents;
+    const pushState = () => {
+      this.syncNav();
+      this.emit();
+    };
+    wc.on('did-start-loading', () => {
+      if (this.state) this.state.loading = true;
+      pushState();
+    });
+    wc.on('did-stop-loading', () => {
+      if (this.state) this.state.loading = false;
+      pushState();
+    });
+    wc.on('did-navigate', (_e, url) => {
+      if (this.state) this.state.url = url;
+      if (this.state) this.log('info', `导航到 ${url}`);
+      pushState();
+    });
+    wc.on('did-navigate-in-page', (_e, url) => {
+      if (this.state) this.state.url = url;
+      pushState();
+    });
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (errorCode === -3 || !isMainFrame) return; // 用户取消或子资源失败
+      if (this.state) {
+        this.state.loading = false;
+        this.log('warn', `页面加载失败（${errorCode} ${errorDescription}）：${validatedURL}`);
+      }
+      pushState();
+    });
+    wc.on('page-title-updated', () => {
+      pushState();
+    });
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) {
+        void shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+    wc.on('will-navigate', (event, url) => {
+      if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    });
+
+    void wc.loadURL(startUrl).catch((err) => {
+      if (this.state) {
+        this.log('warn', `加载页面失败：${err instanceof Error ? err.message : String(err)}`);
+        this.emit();
+      }
+    });
+
+    this.emit();
+    return this.sessionInfo()!;
+  }
+
+  setBounds(rect: Rect): void {
+    if (!this.view || !this.win) return;
+    const clamped = this.clampBounds(rect);
+    if (!clamped) {
+      this.view.setVisible(false);
+      this.lastBounds = { x: 0, y: 0, width: 0, height: 0 };
+      return;
+    }
+    this.lastBounds = clamped;
+    try {
+      this.view.setBounds(clamped);
+      this.view.setVisible(true);
+    } catch {
+      // ignore
+    }
+  }
+
+  /** 窗口尺寸变化时由主进程调用，重新应用最近一次 bounds。 */
+  reapplyBounds(): void {
+    if (!this.view) return;
+    if (this.lastBounds.width >= 20 && this.lastBounds.height >= 20) this.setBounds(this.lastBounds);
+  }
+
+  async navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void> {
+    const wc = this.view?.webContents;
+    if (!wc || !this.state) return;
+    try {
+      switch (action) {
+        case 'back':
+          if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+          break;
+        case 'forward':
+          if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+          break;
+        case 'reload':
+          wc.reload();
+          break;
+        case 'stop':
+          wc.stop();
+          break;
+        case 'home':
+          await wc.loadURL(this.state.startUrl);
+          break;
+        default:
+          break;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async continue(input?: { value?: string }): Promise<void> {
+    if (!this.humanResolver || !this.state) return;
+    const resolve = this.humanResolver;
+    this.humanResolver = null;
+    this.state.humanMessage = null;
+    if (this.state.status === 'waiting_human') this.state.status = 'running';
+    this.emit();
+    resolve(input?.value);
+  }
+
+  async stop(): Promise<void> {
+    this.destroyView(true);
+  }
+
+  private async exec<T>(script: string): Promise<T> {
+    const wc = this.view?.webContents;
+    if (!wc) throw new StepError('浏览器视图已关闭');
+    return (await wc.executeJavaScript(script, true)) as T;
+  }
+
+  private assertNotCancelled(): void {
+    if (this.cancelRequested || !this.view) throw new StepError('已取消');
+  }
+
+  private async runStep(step: ClaimStep, index: number): Promise<void> {
+    this.assertNotCancelled();
+    const timeoutMs = typeof step.timeoutMs === 'number' && step.timeoutMs > 0 ? step.timeoutMs : 15_000;
+    const selector = step.selector ?? '';
+    const value = step.value ?? '';
+
+    switch (step.action) {
+      case 'goto': {
+        const url = step.url || value;
+        if (!/^https?:\/\//i.test(url)) throw new StepError('goto 步骤需要有效的 http(s) 链接');
+        const wc = this.view!.webContents;
+        await Promise.race([
+          wc.loadURL(url),
+          sleep(timeoutMs || 45_000).then(() => {
+            throw new StepError(`打开页面超时：${url}`);
+          }),
+        ]);
+        break;
+      }
+      case 'click': {
+        if (!selector) throw new StepError('click 步骤缺少 selector');
+        const found = await this.exec<boolean>(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return false;
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          el.click();
+          return true;
+        })()`);
+        if (!found) throw new StepError(`找不到可点击的元素：${selector}（页面结构可能已变化）`);
+        break;
+      }
+      case 'fill': {
+        if (!selector) throw new StepError('fill 步骤缺少 selector');
+        const filled = await this.exec<boolean>(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return false;
+          el.scrollIntoView({ block: 'center' });
+          el.focus();
+          if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+            if (setter) setter.call(el, ${JSON.stringify(value)}); else el.value = ${JSON.stringify(value)};
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          } else if (el.isContentEditable) {
+            el.textContent = ${JSON.stringify(value)};
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          } else {
+            return false;
+          }
+          return true;
+        })()`);
+        if (!filled) throw new StepError(`找不到可填写的输入框：${selector}`);
+        break;
+      }
+      case 'wait': {
+        const ms = typeof step.timeoutMs === 'number' && step.timeoutMs > 0 ? step.timeoutMs : Number(value) > 0 ? Number(value) : 1000;
+        await sleep(Math.min(ms, 120_000));
+        break;
+      }
+      case 'waitFor': {
+        if (!selector) throw new StepError('waitFor 步骤缺少 selector');
+        const deadline = Date.now() + timeoutMs;
+        let found = false;
+        while (Date.now() < deadline) {
+          this.assertNotCancelled();
+          found = await this.exec<boolean>(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+          if (found) break;
+          await sleep(350);
+        }
+        if (!found) throw new StepError(`等待元素超时：${selector}（${Math.round(timeoutMs / 1000)} 秒）`);
+        break;
+      }
+      case 'assertText': {
+        const ok = await this.exec<boolean>(`(() => {
+          const sel = ${JSON.stringify(selector)};
+          const target = sel ? document.querySelector(sel) : document.body;
+          const text = target ? (target.innerText || target.textContent || '') : '';
+          return text.includes(${JSON.stringify(value)});
+        })()`);
+        if (!ok) {
+          const snippet = await this.exec<string>(`((document.querySelector(${JSON.stringify(selector) || 'body'})?.innerText || '') + '').slice(0, 120)`);
+          throw new StepError(`页面未包含预期文字「${value}」，当前内容片段：${snippet.replace(/\s+/g, ' ')}`);
+        }
+        break;
+      }
+      case 'extract': {
+        if (!selector) throw new StepError('extract 步骤缺少 selector');
+        const result = await this.exec<{ found: boolean; value: string }>(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return { found: false, value: '' };
+          const isInput = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+          const v = isInput ? el.value : (el.innerText || el.textContent || '');
+          return { found: true, value: (v || '').trim() };
+        })()`);
+        if (!result.found) throw new StepError(`找不到要提取的元素：${selector}`);
+        const key = step.saveAs || `step${index}`;
+        this.state!.vars[key] = result.value;
+        const existing = this.state!.extracted.find((e) => e.label === key);
+        if (existing) existing.value = result.value;
+        else this.state!.extracted.push({ label: key, value: result.value } satisfies ClaimExtractedValue);
+        break;
+      }
+      case 'human': {
+        if (!this.state) throw new StepError('会话已关闭');
+        const message =
+          step.value ||
+          '请按页面提示手动完成此步骤（例如登录、人机验证、短信/邮箱验证码、同意条款），完成后点击「我已完成，继续」。';
+        this.state.status = 'waiting_human';
+        this.state.humanMessage = message;
+        this.log('info', `等待用户手动操作：${message}`);
+        this.emit({ index, action: 'human', status: 'waiting_human', message });
+        const userValue = await new Promise<string | undefined>((resolve) => {
+          this.humanResolver = resolve;
+        });
+        this.assertNotCancelled();
+        if (userValue !== undefined && step.saveAs) {
+          this.state.vars[step.saveAs] = userValue;
+          this.state.extracted.push({ label: step.saveAs, value: userValue });
+        }
+        break;
+      }
+      default:
+        throw new StepError(`不支持的步骤动作：${String((step as ClaimStep).action)}`);
+    }
+  }
+
+  async runPlaybook(input: { playbook: ClaimPlaybook; variables?: Record<string, string> }): Promise<void> {
+    if (!this.view || !this.state) throw new Error('请先打开平台登录页面');
+    if (this.running) throw new Error('已有领取流程正在执行');
+    const playbook = input.playbook;
+    if (!playbook || !Array.isArray(playbook.steps) || playbook.steps.length === 0) {
+      throw new Error('该活动没有可执行的领取步骤，请按攻略手动操作');
+    }
+    this.running = true;
+    this.cancelRequested = false;
+    const state = this.state;
+    state.playbookName = playbook.platform || '领取攻略';
+    state.totalSteps = playbook.steps.length;
+    state.status = 'running';
+    state.error = null;
+    state.humanMessage = null;
+    state.extracted = [];
+    Object.assign(state.vars, input.variables ?? {});
+    this.log('info', `开始执行领取攻略：${state.playbookName}（${playbook.steps.length} 步）`);
+    this.emit();
+
+    let failed = false;
+    for (let i = 0; i < playbook.steps.length; i++) {
+      const step = playbook.steps[i]!;
+      if (this.cancelRequested) break;
+      state.currentStep = i;
+      this.log('info', `[${i + 1}/${playbook.steps.length}] ${step.action}${step.selector ? ` ${step.selector}` : ''}`);
+      this.emit({ index: i, action: step.action, status: 'running' });
+      try {
+        await this.runStep(step, i);
+        state.status = 'running';
+        state.humanMessage = null;
+        this.emit({ index: i, action: step.action, status: 'ok' });
+      } catch (err) {
+        const aborted = this.cancelRequested || !this.view;
+        const message = err instanceof Error ? err.message : String(err);
+        if (!aborted) {
+          failed = true;
+          state.status = 'error';
+          state.error = `第 ${i + 1} 步（${step.action}）失败：${message}`;
+          this.log('error', state.error);
+        }
+        this.emit({ index: i, action: step.action, status: aborted ? 'ok' : 'error', message: aborted ? '已取消' : message });
+        break;
+      }
+    }
+
+    if (this.view && this.state) {
+      this.state.currentStep = null;
+      if (!failed && !this.cancelRequested) {
+        this.state.status = 'finished';
+        this.log('info', '领取流程执行完毕，请检查页面结果后再点击「领取成功」上报');
+      }
+      this.emit();
+    }
+    this.running = false;
+  }
+
+  // ---------- 本地领取/探测日志 ----------
+
+  addClaimLog(input: { offerId: number | null; platform: string; ok: boolean; errorCode?: string | null; note?: string | null }): void {
+    this.opts.db.run(
+      'INSERT INTO claim_logs (offer_id, platform, ok, error_code, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [input.offerId, input.platform, input.ok ? 1 : 0, input.errorCode ?? null, input.note ?? null, Date.now()],
+    );
+  }
+
+  claimLogs(limit = 50): ClaimLogEntry[] {
+    const n = Math.min(200, Math.max(1, Math.round(limit)));
+    const rows = this.opts.db.all<{
+      id: number;
+      offer_id: number | null;
+      platform: string;
+      ok: number;
+      error_code: string | null;
+      note: string | null;
+      created_at: number;
+    }>('SELECT * FROM claim_logs ORDER BY id DESC LIMIT ?', [n]);
+    return rows.map((r) => ({
+      id: r.id,
+      offerId: r.offer_id,
+      platform: r.platform,
+      ok: r.ok === 1,
+      errorCode: r.error_code,
+      note: r.note,
+      createdAt: r.created_at,
+    }));
+  }
+
+  /** 窗口关闭时清理。 */
+  dispose(): void {
+    this.destroyView(false);
+  }
+}

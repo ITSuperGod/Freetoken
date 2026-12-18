@@ -1,0 +1,365 @@
+import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Loader2, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+// ---------- Button ----------
+type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'success' | 'violet';
+type ButtonSize = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
+
+const buttonVariants: Record<ButtonVariant, string> = {
+  primary:
+    'bg-accent text-[#04121f] hover:bg-[#67cbfa] active:bg-[#22a8e8] shadow-[0_0_0_1px_rgba(56,189,248,0.35),0_6px_18px_-8px_rgba(56,189,248,0.55)] font-semibold',
+  secondary: 'bg-panel2 text-fg hover:bg-[#1a2742] border border-line hover:border-line2',
+  outline: 'bg-transparent text-fg border border-line2 hover:bg-panel2',
+  ghost: 'bg-transparent text-muted hover:text-fg hover:bg-panel2',
+  danger: 'bg-bad/15 text-bad border border-bad/35 hover:bg-bad/25',
+  success: 'bg-ok/15 text-ok border border-ok/35 hover:bg-ok/25',
+  violet: 'bg-accent2/20 text-[#c4b5fd] border border-accent2/40 hover:bg-accent2/30',
+};
+
+const buttonSizes: Record<ButtonSize, string> = {
+  sm: 'h-7 px-2.5 text-xs rounded-md gap-1.5',
+  md: 'h-9 px-3.5 text-[13px] rounded-lg gap-2',
+  lg: 'h-10 px-5 text-sm rounded-lg gap-2',
+  icon: 'h-9 w-9 rounded-lg',
+  'icon-sm': 'h-7 w-7 rounded-md',
+};
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  loading?: boolean;
+}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { className, variant = 'secondary', size = 'md', loading, disabled, children, ...props },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      disabled={disabled || loading}
+      className={cn(
+        'inline-flex select-none items-center justify-center whitespace-nowrap transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-45',
+        buttonVariants[variant],
+        buttonSizes[size],
+        className,
+      )}
+      {...props}
+    >
+      {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+      {children}
+    </button>
+  );
+});
+
+// ---------- Card ----------
+export function Card({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className={cn('rounded-xl border border-line bg-panel shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)]', className)} {...props}>
+      {children}
+    </div>
+  );
+}
+
+export function CardHeader({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('flex items-start justify-between gap-3 px-4 pt-4 pb-2', className)}>{children}</div>;
+}
+
+export function CardTitle({ className, children }: { className?: string; children: ReactNode }) {
+  return <h3 className={cn('text-[13.5px] font-semibold tracking-tight text-fg', className)}>{children}</h3>;
+}
+
+export function CardDescription({ className, children }: { className?: string; children: ReactNode }) {
+  return <p className={cn('mt-0.5 text-xs leading-relaxed text-muted', className)}>{children}</p>;
+}
+
+export function CardContent({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('px-4 pb-4', className)}>{children}</div>;
+}
+
+// ---------- Badge ----------
+type BadgeVariant = 'default' | 'ok' | 'warn' | 'bad' | 'accent' | 'violet' | 'outline' | 'muted';
+
+const badgeVariants: Record<BadgeVariant, string> = {
+  default: 'bg-panel2 text-fg border-line',
+  ok: 'bg-ok/12 text-ok border-ok/30',
+  warn: 'bg-warn/12 text-warn border-warn/30',
+  bad: 'bg-bad/12 text-bad border-bad/30',
+  accent: 'bg-accent/12 text-accent border-accent/30',
+  violet: 'bg-accent2/15 text-[#c4b5fd] border-accent2/35',
+  outline: 'bg-transparent text-muted border-line2',
+  muted: 'bg-panel2/60 text-muted border-line',
+};
+
+export function Badge({
+  variant = 'default',
+  className,
+  children,
+  title,
+}: {
+  variant?: BadgeVariant;
+  className?: string;
+  children: ReactNode;
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none',
+        badgeVariants[variant],
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+// ---------- Inputs ----------
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
+  { className, ...props },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      className={cn(
+        'h-9 w-full rounded-lg border border-line bg-[#0a1120] px-3 text-[13px] text-fg outline-none transition placeholder:text-faint focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  );
+});
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea(
+  { className, ...props },
+  ref,
+) {
+  return (
+    <textarea
+      ref={ref}
+      className={cn(
+        'w-full resize-y rounded-lg border border-line bg-[#0a1120] px-3 py-2 text-[13px] leading-relaxed text-fg outline-none transition placeholder:text-faint focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  );
+});
+
+export function Label({ children, className, htmlFor, hint }: { children: ReactNode; className?: string; htmlFor?: string; hint?: ReactNode }) {
+  return (
+    <label htmlFor={htmlFor} className={cn('mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-muted', className)}>
+      <span>{children}</span>
+      {hint ? <span className="text-[11px] font-normal text-faint">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  className,
+  htmlFor,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  children: ReactNode;
+  className?: string;
+  htmlFor?: string;
+}) {
+  return (
+    <div className={className}>
+      <Label htmlFor={htmlFor} hint={error ? undefined : hint}>
+        {label}
+      </Label>
+      {children}
+      {error ? <p className="mt-1 text-[11px] text-bad">{error}</p> : null}
+    </div>
+  );
+}
+
+export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select(
+  { className, children, ...props },
+  ref,
+) {
+  return (
+    <select
+      ref={ref}
+      className={cn(
+        'h-9 w-full appearance-none rounded-lg border border-line bg-[#0a1120] bg-[url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 fill=%27none%27 stroke=%27%238a99b5%27 stroke-width=%272%27%3E%3Cpath d=%27M2 4l4 4 4-4%27/%3E%3C/svg%3E")] bg-[length:12px] bg-[right_10px_center] bg-no-repeat px-3 pr-7 text-[13px] text-fg outline-none focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </select>
+  );
+});
+
+// ---------- Switch ----------
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  label,
+  className,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'border-accent/60 bg-accent/80' : 'border-line2 bg-[#0a1120]',
+        className,
+      )}
+    >
+      <span
+        className={cn(
+          'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform',
+          checked ? 'translate-x-[18px]' : 'translate-x-[3px]',
+        )}
+      />
+    </button>
+  );
+}
+
+// ---------- Dialog ----------
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  width = 'max-w-2xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div
+        className={cn(
+          'animate-in-up flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-line2 bg-panel shadow-[0_30px_80px_-20px_rgba(0,0,0,0.95)]',
+          width,
+        )}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div>
+            <h2 className="text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
+            {description ? <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p> : null}
+          </div>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {footer ? <div className="flex items-center justify-end gap-2 border-t border-line bg-[#0a1120]/60 px-5 py-3">{footer}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Misc ----------
+export function Separator({ className }: { className?: string }) {
+  return <div className={cn('h-px w-full bg-line', className)} />;
+}
+
+export function Spinner({ className }: { className?: string }) {
+  return <Loader2 className={cn('h-4 w-4 animate-spin text-accent', className)} />;
+}
+
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  className,
+}: {
+  icon?: ReactNode;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('flex flex-col items-center justify-center rounded-xl border border-dashed border-line px-6 py-10 text-center', className)}>
+      {icon ? <div className="mb-3 text-faint">{icon}</div> : null}
+      <p className="text-sm font-medium text-fg">{title}</p>
+      {description ? <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted">{description}</p> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
+
+export function SegmentedControl<T extends string>({
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  value: T;
+  options: Array<{ value: T; label: ReactNode; icon?: ReactNode }>;
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn('inline-flex items-center gap-0.5 rounded-lg border border-line bg-[#0a1120] p-0.5', className)}>
+      {options.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          onClick={() => onChange(opt.value)}
+          className={cn(
+            'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
+            value === opt.value ? 'bg-panel2 text-fg shadow-sm ring-1 ring-line2' : 'text-muted hover:text-fg',
+          )}
+        >
+          {opt.icon}
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded border border-line2 bg-panel2 px-1.5 py-0.5 font-mono text-[10px] text-muted">{children}</kbd>
+  );
+}

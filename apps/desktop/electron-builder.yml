@@ -1,0 +1,37 @@
+appId: com.freetoken.desktop
+productName: FreeToken
+copyright: Copyright © 2026 FreeToken
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+
+extraResources:
+  - from: resources/intel-snapshot.json
+    to: intel-snapshot.json
+
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: FreeToken-Setup-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FreeToken
+  deleteAppDataOnUninstall: false
+
+publish: null

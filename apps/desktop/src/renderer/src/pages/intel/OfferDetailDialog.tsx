@@ -1,0 +1,272 @@
+import { CalendarClock, ExternalLink, FileText, Globe, KeyRound, ListChecks, ShieldCheck, Sparkles } from 'lucide-react';
+import type { IntelProvider, Offer } from '@freetoken/core';
+import { api } from '@/lib/api';
+import { formatDateTime, formatRelativeTime } from '@/lib/format';
+import {
+  deadlineInfo,
+  eligibilityLabel,
+  eligibilityValueLabel,
+  findProvider,
+  formatQuota,
+  offerKindLabel,
+  offerStatusInfo,
+  playbookKindLabel,
+  providerDisplayName,
+  stepActionLabel,
+} from '@/lib/intel';
+import { Badge, Button, Dialog } from '@/components/ui';
+
+export function OfferDetailDialog({
+  offer,
+  providers,
+  onClose,
+  onClaim,
+}: {
+  offer: Offer | null;
+  providers: IntelProvider[];
+  onClose: () => void;
+  onClaim: (offer: Offer) => void;
+}) {
+  if (!offer) return null;
+  const provider = findProvider(offer, providers);
+  const statusInfo = offerStatusInfo(offer.status);
+  const deadline = deadlineInfo(offer.ends_at);
+  const defaultStart = offer.source_url ?? provider?.console_url ?? provider?.website ?? '';
+
+  const eligibilityEntries = Object.entries(offer.eligibility ?? {});
+  const rateLimitEntries = Object.entries(offer.rate_limits ?? {});
+
+  return (
+    <Dialog
+      open={true}
+      onClose={onClose}
+      width="max-w-3xl"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {offer.title}
+          <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
+        </span>
+      }
+      description={`${providerDisplayName(offer, providers)} · ${offerKindLabel(offer.kind)}`}
+      footer={
+        <>
+          {offer.source_url ? (
+            <Button variant="ghost" onClick={() => void api.app.openExternal(offer.source_url!)}>
+              <ExternalLink className="h-3.5 w-3.5" /> 查看来源页面
+            </Button>
+          ) : null}
+          {provider?.website ? (
+            <Button variant="ghost" onClick={() => void api.app.openExternal(provider.website!)}>
+              <Globe className="h-3.5 w-3.5" /> 平台官网
+            </Button>
+          ) : null}
+          <Button variant="primary" onClick={() => onClaim(offer)}>
+            <KeyRound className="h-3.5 w-3.5" /> 去登录领取
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        {offer.summary ? <p className="text-[13px] leading-relaxed text-fg/90">{offer.summary}</p> : null}
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <Fact label="免费额度" value={formatQuota(offer)} highlight />
+          <Fact label="活动类型" value={offerKindLabel(offer.kind)} />
+          <Fact
+            label="截止时间"
+            value={
+              offer.ends_at
+                ? `${offer.ends_at}${deadline ? `（${deadline.text}）` : ''}`
+                : '长期有效 / 未注明'
+            }
+            tone={deadline?.expired ? 'bad' : deadline?.urgent ? 'warn' : undefined}
+          />
+          <Fact label="置信度" value={offer.confidence !== null ? `${Math.round((offer.confidence ?? 0) * 100)}%` : '—'} />
+          <Fact label="最近验证" value={offer.last_verified_at ? formatRelativeTime(offer.last_verified_at) : '未记录'} />
+          <Fact label="平台标识" value={offer.provider_slug ?? '—'} mono />
+        </div>
+
+        {offer.api_base_url ? (
+          <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+            <div className="mb-1 text-[11px] font-medium text-muted">API Base URL（可在「供应商」中一键使用）</div>
+            <div className="flex items-center justify-between gap-2">
+              <code className="truncate font-mono text-xs text-accent">{offer.api_base_url}</code>
+              {offer.protocol ? <Badge variant="outline">{offer.protocol}</Badge> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {offer.free_models.length > 0 ? (
+          <section>
+            <SectionTitle icon={<Sparkles className="h-3.5 w-3.5" />}>免费模型（{offer.free_models.length}）</SectionTitle>
+            <div className="flex flex-wrap gap-1.5">
+              {offer.free_models.map((m) => (
+                <code key={m} className="rounded-md border border-accent/25 bg-accent/8 px-2 py-1 font-mono text-[11.5px] text-accent">
+                  {m}
+                </code>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {eligibilityEntries.length > 0 || rateLimitEntries.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {eligibilityEntries.length > 0 ? (
+              <section>
+                <SectionTitle icon={<ShieldCheck className="h-3.5 w-3.5" />}>领取条件</SectionTitle>
+                <KeyValueList entries={eligibilityEntries} keyLabel={eligibilityLabel} valueLabel={eligibilityValueLabel} />
+              </section>
+            ) : null}
+            {rateLimitEntries.length > 0 ? (
+              <section>
+                <SectionTitle icon={<CalendarClock className="h-3.5 w-3.5" />}>速率 / 使用限制</SectionTitle>
+                <KeyValueList entries={rateLimitEntries} keyLabel={(k) => k} valueLabel={eligibilityValueLabel} />
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section>
+          <SectionTitle icon={<FileText className="h-3.5 w-3.5" />}>原文证据（{offer.evidence.length}）</SectionTitle>
+          {offer.evidence.length === 0 ? (
+            <p className="text-xs text-muted">该活动暂无逐字证据摘录，领取前请以平台官网说明为准。</p>
+          ) : (
+            <div className="space-y-2">
+              {offer.evidence.map((ev, i) => (
+                <blockquote key={`${ev.url}-${i}`} className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+                  <p className="text-xs leading-relaxed text-fg/85">“{ev.quote}”</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                    {ev.url ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-accent/80 hover:text-accent hover:underline"
+                        onClick={() => void api.app.openExternal(ev.url)}
+                      >
+                        <ExternalLink className="h-3 w-3" /> {ev.url}
+                      </button>
+                    ) : null}
+                    {ev.fetched_at ? <span>抓取于 {formatDateTime(ev.fetched_at)}</span> : null}
+                  </div>
+                </blockquote>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <SectionTitle icon={<ListChecks className="h-3.5 w-3.5" />}>领取攻略（{offer.claim_playbooks.length}）</SectionTitle>
+          {offer.claim_playbooks.length === 0 ? (
+            <p className="text-xs leading-relaxed text-muted">
+              暂无结构化领取攻略。可以点击「去登录领取」打开平台登录页，按页面提示手动完成领取；也可以在「登录领取」页选择平台后人工操作。
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {offer.claim_playbooks.map((pb) => (
+                <div key={pb.id ?? pb.platform} className="rounded-lg border border-line bg-[#0a1120] p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="violet">{playbookKindLabel(pb.kind)}</Badge>
+                    <span className="text-xs font-medium text-fg">{pb.platform || '默认攻略'}</span>
+                    <span className="text-[11px] text-faint">
+                      {pb.steps.length} 步{pb.success_rate !== null ? ` · 成功率 ${Math.round((pb.success_rate ?? 0) * 100)}%` : ''}
+                    </span>
+                  </div>
+                  {pb.guide.length > 0 ? (
+                    <ul className="mt-2 space-y-1 text-xs leading-relaxed text-muted">
+                      {pb.guide.map((g, i) => (
+                        <li key={i} className="flex gap-1.5">
+                          <span className="text-faint">{i + 1}.</span>
+                          <span>{g}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {pb.steps.length > 0 ? (
+                    <ol className="mt-2 space-y-1 border-t border-line/70 pt-2">
+                      {pb.steps.map((step, i) => (
+                        <li key={i} className="flex items-start gap-2 text-[11.5px] leading-relaxed">
+                          <span className="mt-[3px] w-4 shrink-0 text-right font-mono text-[10px] text-faint">{i + 1}</span>
+                          <Badge variant={step.action === 'human' ? 'warn' : 'outline'} className="shrink-0">
+                            {stepActionLabel(step.action)}
+                          </Badge>
+                          <span className="min-w-0 break-all text-muted">
+                            {step.action === 'human'
+                              ? step.value || '人工完成登录/验证后继续'
+                              : step.url || step.selector || step.value || (step.timeoutMs ? `${step.timeoutMs}ms` : '')}
+                            {step.saveAs && step.action !== 'human' ? <span className="text-faint"> → 保存为 {step.saveAs}</span> : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <p className="text-[11px] leading-relaxed text-faint">
+          默认打开地址：<span className="break-all text-muted">{defaultStart || '未配置'}</span>
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-fg">
+      <span className="text-accent">{icon}</span>
+      {children}
+    </h4>
+  );
+}
+
+function Fact({
+  label,
+  value,
+  highlight,
+  tone,
+  mono,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+  tone?: 'good' | 'warn' | 'bad';
+  mono?: boolean;
+}) {
+  return (
+    <div className="rounded-lg border border-line bg-panel2/50 px-3 py-2">
+      <div className="text-[10.5px] text-faint">{label}</div>
+      <div
+        className={[
+          'mt-0.5 text-xs font-medium leading-snug break-words',
+          mono ? 'font-mono' : '',
+          tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : highlight ? 'text-accent' : 'text-fg',
+        ].join(' ')}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function KeyValueList({
+  entries,
+  keyLabel,
+  valueLabel,
+}: {
+  entries: Array<[string, unknown]>;
+  keyLabel: (k: string) => string;
+  valueLabel: (v: unknown) => string;
+}) {
+  return (
+    <dl className="space-y-1.5">
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex items-start justify-between gap-3 rounded-md border border-line/70 bg-panel2/40 px-2.5 py-1.5">
+          <dt className="text-[11.5px] text-muted">{keyLabel(k)}</dt>
+          <dd className="text-right text-[11.5px] font-medium text-fg">{valueLabel(v)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

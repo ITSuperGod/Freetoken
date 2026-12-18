@@ -1,0 +1,1039 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  CirclePlus,
+  Download,
+  KeyRound,
+  Pencil,
+  PlugZap,
+  Plus,
+  Server,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import type { ModelConfig, ModelQuotaConfig, ProviderConfig, ProviderProtocol } from '@freetoken/core';
+import { api, queryKeys } from '@/lib/api';
+import { formatMoney } from '@/lib/format';
+import { toast } from '@/stores/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  Field,
+  Input,
+  Label,
+  Select,
+  Switch,
+  Textarea,
+} from '@/components/ui';
+
+const PROTOCOLS: Array<{ value: ProviderProtocol; label: string; hint: string }> = [
+  { value: 'openai', label: 'OpenAI 兼容（/v1/chat/completions）', hint: '绝大多数平台适用' },
+  { value: 'anthropic', label: 'Anthropic 兼容（仅登记）', hint: 'V1 网关仅转发 OpenAI 兼容上游' },
+  { value: 'openai-responses', label: 'OpenAI Responses（仅登记）', hint: 'V1 网关暂不转发该上游协议' },
+  { value: 'gemini', label: 'Gemini（仅登记）', hint: 'V1 网关暂不转发该上游协议' },
+];
+
+const RESET_PERIODS: Array<{ value: NonNullable<ModelQuotaConfig['resetPeriod']>; label: string }> = [
+  { value: 'daily', label: '每日重置' },
+  { value: 'monthly', label: '每月重置' },
+  { value: 'one_time', label: '一次性' },
+  { value: 'permanent', label: '永久' },
+  { value: 'rolling', label: '滚动窗口' },
+  { value: 'unknown', label: '未知' },
+];
+
+const TAG_PRESETS = ['free', 'fast', 'smart', 'reasoning'];
+
+interface ModelDraft {
+  key: string;
+  id: string;
+  label: string;
+  free: boolean;
+  tags: string;
+  enabled: boolean;
+  inputPer1m: string;
+  outputPer1m: string;
+  cacheReadPer1m: string;
+  currency: string;
+  contextWindow: string;
+  quotaEnabled: boolean;
+  quotaValue: string;
+  quotaUnit: string;
+  quotaResetPeriod: string;
+  quotaResetTz: string;
+  quotaSoftLimit: string;
+}
+
+interface ProviderDraft {
+  id?: string;
+  name: string;
+  slug: string;
+  protocol: ProviderProtocol;
+  baseUrl: string;
+  apiKey: string;
+  hasApiKey: boolean;
+  apiKeyLast4: string | null;
+  clearKey: boolean;
+  enabled: boolean;
+  notes: string;
+  headersText: string;
+  models: ModelDraft[];
+  priority: number;
+}
+
+let modelKeySeq = 1;
+function newModelKey(): string {
+  return `m_${modelKeySeq++}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function emptyModel(patch: Partial<ModelDraft> = {}): ModelDraft {
+  return {
+    key: newModelKey(),
+    id: '',
+    label: '',
+    free: false,
+    tags: '',
+    enabled: true,
+    inputPer1m: '',
+    outputPer1m: '',
+    cacheReadPer1m: '',
+    currency: 'CNY',
+    contextWindow: '',
+    quotaEnabled: false,
+    quotaValue: '',
+    quotaUnit: 'tokens',
+    quotaResetPeriod: 'daily',
+    quotaResetTz: 'Asia/Shanghai',
+    quotaSoftLimit: '0.98',
+    ...patch,
+  };
+}
+
+function modelToDraft(m: ModelConfig): ModelDraft {
+  const q = m.quota;
+  const num = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
+  return {
+    key: newModelKey(),
+    id: m.id,
+    label: m.label ?? '',
+    free: m.free === true,
+    tags: (m.tags ?? []).join(', '),
+    enabled: m.enabled !== false,
+    inputPer1m: num(m.inputPer1m),
+    outputPer1m: num(m.outputPer1m ?? m.outputPricePer1m),
+    cacheReadPer1m: num(m.cacheReadPer1m),
+    currency: m.currency ?? 'CNY',
+    contextWindow: num(m.contextWindow),
+    quotaEnabled: !!q && (q.value != null || !!q.unit || !!q.resetPeriod),
+    quotaValue: num(q?.value),
+    quotaUnit: q?.unit ?? 'tokens',
+    quotaResetPeriod: q?.resetPeriod ?? 'daily',
+    quotaResetTz: q?.resetTz ?? 'Asia/Shanghai',
+    quotaSoftLimit: q?.softLimitRatio != null ? String(q.softLimitRatio) : '0.98',
+  };
+}
+
+function providerToDraft(p: ProviderConfig): ProviderDraft {
+  return {
+    id: p.id,
+    name: p.name,
+    slug: p.slug ?? '',
+    protocol: p.protocol,
+    baseUrl: p.baseUrl,
+    apiKey: '',
+    hasApiKey: p.hasApiKey === true || p.apiKey !== '',
+    apiKeyLast4: p.apiKeyLast4 ?? null,
+    clearKey: false,
+    enabled: p.enabled,
+    notes: p.notes ?? '',
+    headersText: p.headers && Object.keys(p.headers).length > 0 ? JSON.stringify(p.headers, null, 2) : '',
+    models: p.models.length > 0 ? p.models.map(modelToDraft) : [emptyModel()],
+    priority: p.priority,
+  };
+}
+
+function parseNum(s: string): number | null {
+  const t = s.trim();
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function ProvidersPage() {
+  const qc = useQueryClient();
+  const { data: providers = [], isLoading } = useQuery({
+    queryKey: queryKeys.providers,
+    queryFn: () => api.providers.list(),
+  });
+  const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 30_000 });
+
+  const [editing, setEditing] = useState<ProviderDraft | null>(null);
+  const [removing, setRemoving] = useState<ProviderConfig | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [probes, setProbes] = useState<Record<string, { ok: boolean; message: string; latencyMs: number } | 'loading'>>({});
+
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.providers });
+    void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
+    void qc.invalidateQueries({ queryKey: queryKeys.clients });
+  };
+
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => api.providers.reorder(ids),
+    onSuccess: (list) => {
+      qc.setQueryData(queryKeys.providers, list);
+      void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
+    },
+    onError: (err) => toast.error('调整顺序失败', err instanceof Error ? err.message : String(err)),
+  });
+
+  const toggleEnabled = useMutation({
+    mutationFn: (p: ProviderConfig) =>
+      api.providers.save({
+        ...p,
+        enabled: !p.enabled,
+        apiKey: undefined,
+      }),
+    onSuccess: () => {
+      invalidate();
+    },
+    onError: (err) => toast.error('更新失败', err instanceof Error ? err.message : String(err)),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.providers.remove(id),
+    onSuccess: () => {
+      setRemoving(null);
+      toast.success('供应商已删除');
+      invalidate();
+    },
+    onError: (err) => toast.error('删除失败', err instanceof Error ? err.message : String(err)),
+  });
+
+  const move = (index: number, dir: -1 | 1) => {
+    const next = [...providers];
+    const target = index + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    reorder.mutate(next.map((p) => p.id));
+  };
+
+  const probe = async (p: ProviderConfig, modelId: string) => {
+    const key = `${p.id}:${modelId}`;
+    setProbes((s) => ({ ...s, [key]: 'loading' }));
+    try {
+      const res = await api.providers.probe({ providerId: p.id, modelId });
+      setProbes((s) => ({ ...s, [key]: { ok: res.ok, message: res.message, latencyMs: res.latencyMs } }));
+      if (res.ok) toast.success('连接成功', `${p.name} / ${modelId} · ${res.latencyMs}ms`);
+      else toast.warn('连接测试失败', `${p.name} / ${modelId}：${res.message}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setProbes((s) => ({ ...s, [key]: { ok: false, message: msg, latencyMs: 0 } }));
+      toast.error('连接测试失败', msg);
+    }
+  };
+
+  const snapshot = intelState?.snapshot ?? null;
+  const importCandidates = useMemo(() => {
+    if (!snapshot) return [];
+    return snapshot.offers.filter((o) => !!o.api_base_url);
+  }, [snapshot]);
+
+  const openImport = (offer: (typeof importCandidates)[number]) => {
+    const provider = snapshot?.providers.find((x) => x.slug === offer.provider_slug || x.name === offer.provider_name);
+    const protocol: ProviderProtocol = offer.protocol === 'anthropic' ? 'anthropic' : offer.protocol === 'gemini' ? 'gemini' : 'openai';
+    const models = new Set<string>(offer.free_models);
+    if (models.size === 0 && provider?.api_base_url) models.add('');
+    setImportOpen(false);
+    setEditing({
+      name: provider?.name ?? offer.provider_name ?? offer.provider_slug ?? offer.title,
+      slug: offer.provider_slug ?? provider?.slug ?? '',
+      protocol,
+      baseUrl: offer.api_base_url ?? '',
+      apiKey: '',
+      hasApiKey: false,
+      apiKeyLast4: null,
+      clearKey: false,
+      enabled: true,
+      notes: `来自情报：${offer.title}`,
+      headersText: '',
+      priority: Math.max(0, ...providers.map((p) => p.priority)) + 1,
+      models: [...models].map((id, i) => {
+        const lower = id.toLowerCase();
+        const tags = TAG_PRESETS.filter((t) => (t === 'free' ? true : lower.includes(t)));
+        return emptyModel({
+          id,
+          free: true,
+          tags: [...new Set([...tags, ...(i === 0 && models.size <= 3 ? ['fast'] : [])])].join(', '),
+          quotaEnabled: offer.quota.reset_period
+            ? true
+            : false,
+          quotaValue: offer.quota.value != null ? String(offer.quota.value) : '',
+          quotaUnit: offer.quota.unit ?? 'tokens',
+          quotaResetPeriod: RESET_PERIODS.some((r) => r.value === offer.quota.reset_period) ? offer.quota.reset_period! : 'daily',
+          quotaResetTz: offer.quota.reset_tz ?? 'Asia/Shanghai',
+        });
+      }),
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-fg">供应商</h1>
+          <p className="mt-1 text-xs text-muted">
+            管理上游模型平台（API Key 使用系统安全存储加密保存，仅主进程与本地网关可见）。列表顺序即普通模式下「ft-auto」的优先顺序；免费模式只会使用勾选了「免费」的模型。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => setImportOpen(true)}>
+            <Download className="h-3.5 w-3.5" /> 从情报导入
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() =>
+              setEditing({
+                name: '',
+                slug: '',
+                protocol: 'openai',
+                baseUrl: '',
+                apiKey: '',
+                hasApiKey: false,
+                apiKeyLast4: null,
+                clearKey: false,
+                enabled: true,
+                notes: '',
+                headersText: '',
+                priority: Math.max(0, ...providers.map((p) => p.priority)) + 1,
+                models: [emptyModel({ free: true, tags: 'fast' })],
+              })
+            }
+          >
+            <Plus className="h-3.5 w-3.5" /> 添加供应商
+          </Button>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-xl bg-panel" />
+          ))}
+        </div>
+      ) : providers.length === 0 ? (
+        <EmptyState
+          icon={<Server className="h-8 w-8" />}
+          title="还没有接入任何供应商"
+          description="添加任意 OpenAI 兼容平台的 Base URL、API Key 和模型即可。免费领取到的平台往往提供免费额度和 OpenAI 兼容接口，可以在这里填好后由本地网关统一路由。"
+          action={
+            <div className="flex gap-2">
+              <Button variant="primary" onClick={() => setImportOpen(true)}>
+                <Download className="h-3.5 w-3.5" /> 从情报导入
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  setEditing({
+                    name: '',
+                    slug: '',
+                    protocol: 'openai',
+                    baseUrl: '',
+                    apiKey: '',
+                    hasApiKey: false,
+                    apiKeyLast4: null,
+                    clearKey: false,
+                    enabled: true,
+                    notes: '',
+                    headersText: '',
+                    priority: 100,
+                    models: [emptyModel({ free: true, tags: 'fast' })],
+                  })
+                }
+              >
+                <Plus className="h-3.5 w-3.5" /> 手动添加
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <div className="space-y-2.5">
+          {providers.map((p, index) => {
+            const freeCount = p.models.filter((m) => m.free && m.enabled !== false).length;
+            return (
+              <Card key={p.id} className={p.enabled ? '' : 'opacity-65'}>
+                <div className="flex flex-wrap items-start gap-3 px-4 py-3.5">
+                  <div className="flex flex-col items-center gap-0.5 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={index === 0 || reorder.isPending}
+                      onClick={() => move(index, -1)}
+                      className="rounded p-0.5 text-faint transition hover:bg-panel2 hover:text-fg disabled:opacity-25"
+                      title="上移（提升优先级）"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="w-6 rounded bg-panel2 py-0.5 text-center font-mono text-[10px] text-muted">{index + 1}</span>
+                    <button
+                      type="button"
+                      disabled={index === providers.length - 1 || reorder.isPending}
+                      onClick={() => move(index, 1)}
+                      className="rounded p-0.5 text-faint transition hover:bg-panel2 hover:text-fg disabled:opacity-25"
+                      title="下移（降低优先级）"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-semibold tracking-tight text-fg">{p.name}</span>
+                      <Badge variant={p.protocol === 'openai' ? 'accent' : 'warn'}>{p.protocol}</Badge>
+                      {p.enabled ? <Badge variant="ok">已启用</Badge> : <Badge variant="muted">已停用</Badge>}
+                      {freeCount > 0 ? <Badge variant="violet">{freeCount} 个免费模型</Badge> : null}
+                      <span className="text-[11px] text-faint">优先级 {p.priority}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
+                      <span className="inline-flex items-center gap-1 break-all font-mono text-[11px]">
+                        {p.baseUrl}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <KeyRound className="h-3 w-3 text-faint" />
+                        {p.hasApiKey ? (
+                          <span className="font-mono">已保存 ····{p.apiKeyLast4 ?? '????'}</span>
+                        ) : (
+                          <span className="text-warn">未设置密钥</span>
+                        )}
+                      </span>
+                      {p.slug ? <span className="text-faint">slug: {p.slug}</span> : null}
+                    </div>
+
+                    {/* 模型列表 */}
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {p.models.length === 0 ? (
+                        <span className="text-[11.5px] text-faint">尚未登记模型 —— 点击「编辑」添加模型 ID 后才能被路由</span>
+                      ) : (
+                        p.models.map((m) => {
+                          const probeState = probes[`${p.id}:${m.id}`];
+                          const isFree = m.free === true;
+                          return (
+                            <div
+                              key={m.id}
+                              className={[
+                                'group inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px]',
+                                m.enabled === false
+                                  ? 'border-line bg-panel2/40 text-faint line-through'
+                                  : isFree
+                                    ? 'border-accent/30 bg-accent/8 text-fg'
+                                    : 'border-line bg-[#0a1120] text-fg/90',
+                              ].join(' ')}
+                            >
+                              <span className="font-mono text-[11px]">{m.id}</span>
+                              {isFree ? <Badge variant="ok" className="px-1 py-0 text-[9.5px]">免费</Badge> : null}
+                              {(m.tags ?? [])
+                                .filter((t) => t !== 'free')
+                                .map((t) => (
+                                  <span key={t} className="rounded bg-panel2 px-1 text-[9.5px] text-muted">
+                                    {t}
+                                  </span>
+                                ))}
+                              {m.inputPer1m != null || m.outputPer1m != null ? (
+                                <span className="text-[10px] text-faint">
+                                  {m.inputPer1m != null ? `${formatMoney(m.inputPer1m, m.currency ?? 'CNY')}/M入` : ''}
+                                  {m.outputPer1m != null ? ` ${formatMoney(m.outputPer1m, m.currency ?? 'CNY')}/M出` : ''}
+                                </span>
+                              ) : null}
+                              {m.quota?.value != null ? (
+                                <span className="text-[10px] text-faint">额度 {m.quota.value} {m.quota.unit}</span>
+                              ) : null}
+                              {probeState && probeState !== 'loading' ? (
+                                probeState.ok ? (
+                                  <span title={`${probeState.message} (${probeState.latencyMs}ms)`}>
+                                    <CheckCircle2 className="h-3 w-3 text-ok" />
+                                  </span>
+                                ) : (
+                                  <span title={probeState.message}>
+                                    <XCircle className="h-3 w-3 text-bad" />
+                                  </span>
+                                )
+                              ) : null}
+                              <button
+                                type="button"
+                                disabled={!p.enabled || probeState === 'loading'}
+                                onClick={() => void probe(p, m.id)}
+                                className="rounded p-0.5 text-faint opacity-0 transition group-hover:opacity-100 hover:text-accent disabled:opacity-30"
+                                title="测试该模型连通性"
+                              >
+                                <PlugZap className={`h-3 w-3 ${probeState === 'loading' ? 'animate-pulse text-accent' : ''}`} />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    {p.notes ? <p className="mt-2 text-[11.5px] text-faint">{p.notes}</p> : null}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Switch
+                      checked={p.enabled}
+                      onChange={() => toggleEnabled.mutate(p)}
+                      disabled={toggleEnabled.isPending}
+                      label="启用供应商"
+                    />
+                    <Button variant="ghost" size="icon-sm" title="编辑" onClick={() => setEditing(providerToDraft(p))}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" title="删除" onClick={() => setRemoving(p)}>
+                      <Trash2 className="h-3.5 w-3.5 text-bad/80" />
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {editing ? (
+        <ProviderEditor
+          draft={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(list) => {
+            qc.setQueryData(queryKeys.providers, list);
+            setEditing(null);
+            invalidate();
+          }}
+        />
+      ) : null}
+
+      {/* 从情报导入 */}
+      <Dialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        width="max-w-2xl"
+        title="从情报导入供应商"
+        description="以下活动情报中包含 API Base URL 与免费模型。选择后会自动预填供应商表单，你只需补上登录平台后获取的 API Key。"
+      >
+        {importCandidates.length === 0 ? (
+          <EmptyState
+            icon={<Activity className="h-7 w-7" />}
+            title="暂无可导入的情报"
+            description="当前情报快照里没有带 API Base URL 的活动。可以先在「情报中心」同步或分析一条平台价格/活动页面。"
+          />
+        ) : (
+          <div className="space-y-2">
+            {importCandidates.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => openImport(o)}
+                className="flex w-full items-start justify-between gap-3 rounded-lg border border-line bg-[#0a1120] px-3 py-2.5 text-left transition hover:border-accent/40 hover:bg-panel2/60"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[13px] font-medium text-fg">{o.provider_name ?? o.provider_slug ?? o.title}</span>
+                    <Badge variant="outline">{o.protocol ?? 'openai'}</Badge>
+                    {o.free_models.length > 0 ? <Badge variant="violet">{o.free_models.length} 个免费模型</Badge> : null}
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-accent">{o.api_base_url}</div>
+                  <div className="mt-0.5 truncate text-[11px] text-faint">{o.title}</div>
+                </div>
+                <CirclePlus className="mt-1 h-4 w-4 shrink-0 text-accent" />
+              </button>
+            ))}
+          </div>
+        )}
+      </Dialog>
+
+      {/* 删除确认 */}
+      <Dialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        width="max-w-md"
+        title="删除供应商"
+        description={removing ? `确定删除「${removing.name}」吗？其保存的 API Key、模型配置和运行状态会一并移除，且无法恢复。` : ''}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRemoving(null)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing.id)}>
+              <Trash2 className="h-3.5 w-3.5" /> 确认删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-muted">
+          提示：如果只是想临时停用，可以关闭列表右侧的开关；删除不会影响目标客户端配置文件（可到「客户端配置」页移除）。
+        </p>
+      </Dialog>
+    </div>
+  );
+}
+
+// ============================================================
+// 供应商编辑对话框
+// ============================================================
+
+function ProviderEditor({
+  draft: initial,
+  onClose,
+  onSaved,
+}: {
+  draft: ProviderDraft;
+  onClose: () => void;
+  onSaved: (list: ProviderConfig[]) => void;
+}) {
+  const [draft, setDraft] = useState<ProviderDraft>(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isEdit = !!draft.id;
+  const patch = (p: Partial<ProviderDraft>) => setDraft((d) => ({ ...d, ...p }));
+  const patchModel = (key: string, p: Partial<ModelDraft>) =>
+    setDraft((d) => ({ ...d, models: d.models.map((m) => (m.key === key ? { ...m, ...p } : m)) }));
+  const addModel = () => setDraft((d) => ({ ...d, models: [...d.models, emptyModel()] }));
+  const removeModel = (key: string) => setDraft((d) => ({ ...d, models: d.models.filter((m) => m.key !== key) }));
+
+  const save = async () => {
+    setError(null);
+    const name = draft.name.trim();
+    const baseUrl = draft.baseUrl.trim();
+    if (!name) return setError('请填写供应商名称');
+    if (!/^https?:\/\//i.test(baseUrl)) return setError('API Base URL 需要以 http:// 或 https:// 开头');
+    if (!isEdit && draft.apiKey.trim() === '') return setError('新建供应商需要填写 API Key');
+    if (!isEdit && draft.models.every((m) => !m.id.trim())) return setError('至少登记一个模型 ID');
+
+    let headers: Record<string, string> | undefined;
+    if (draft.headersText.trim() !== '') {
+      try {
+        const parsed = JSON.parse(draft.headersText) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('必须是 JSON 对象');
+        headers = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]));
+      } catch (e) {
+        return setError(`自定义 Headers 不是合法的 JSON 对象：${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    const models: ModelConfig[] = [];
+    for (const m of draft.models) {
+      const id = m.id.trim();
+      if (!id) continue;
+      const tags = m.tags
+        .split(/[,，\s]+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const free = m.free || tags.includes('free');
+      if (free && !tags.includes('free')) tags.push('free');
+      const quota: ModelQuotaConfig | null = m.quotaEnabled
+        ? {
+            value: parseNum(m.quotaValue),
+            unit: m.quotaUnit.trim() || 'tokens',
+            resetPeriod: (RESET_PERIODS.some((r) => r.value === m.quotaResetPeriod)
+              ? m.quotaResetPeriod
+              : 'unknown') as NonNullable<ModelQuotaConfig['resetPeriod']>,
+            resetTz: m.quotaResetTz.trim() || undefined,
+            softLimitRatio: parseNum(m.quotaSoftLimit) ?? undefined,
+          }
+        : null;
+      const model: ModelConfig = {
+        id,
+        label: m.label.trim() || undefined,
+        free,
+        enabled: m.enabled,
+        tags,
+        currency: m.currency || 'CNY',
+        inputPer1m: parseNum(m.inputPer1m),
+        outputPer1m: parseNum(m.outputPer1m),
+        cacheReadPer1m: parseNum(m.cacheReadPer1m),
+        contextWindow: parseNum(m.contextWindow),
+        quota,
+      };
+      models.push(model);
+    }
+    if (models.length === 0) return setError('至少登记一个模型 ID');
+    const seen = new Set<string>();
+    for (const m of models) {
+      if (seen.has(m.id)) return setError(`模型 ID 重复：${m.id}`);
+      seen.add(m.id);
+    }
+
+    setSaving(true);
+    try {
+      const apiKey: string | null | undefined =
+        draft.clearKey && isEdit ? null : draft.apiKey.trim() !== '' ? draft.apiKey.trim() : undefined;
+      const list = await api.providers.save({
+        id: draft.id ?? '',
+        name,
+        slug: draft.slug.trim() || undefined,
+        protocol: draft.protocol,
+        baseUrl,
+        apiKey,
+        models,
+        priority: draft.priority,
+        enabled: draft.enabled,
+        headers,
+        notes: draft.notes.trim() || undefined,
+        createdAt: isEdit ? undefined : new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      toast.success(isEdit ? '供应商已更新' : '供应商已添加', `${name} · ${models.length} 个模型`);
+      onSaved(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={true}
+      onClose={onClose}
+      width="max-w-3xl"
+      title={isEdit ? `编辑供应商 · ${initial.name}` : '添加供应商'}
+      description="填写平台提供的 OpenAI 兼容接口地址、密钥和模型清单。密钥仅保存在本机，不会上传到情报后端。"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="primary" loading={saving} onClick={() => void save()}>
+            {isEdit ? '保存修改' : '添加供应商'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <div className="rounded-lg border border-bad/35 bg-bad/10 px-3 py-2 text-xs text-bad">{error}</div> : null}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="供应商名称" className="sm:col-span-1">
+            <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="例如：DeepSeek 官方 / 某免费平台" />
+          </Field>
+          <Field label="API 协议" hint="V1 网关仅转发 openai 协议">
+            <Select value={draft.protocol} onChange={(e) => patch({ protocol: e.target.value as ProviderProtocol })}>
+              {PROTOCOLS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <Field label="API Base URL" hint="通常以 /v1 结尾；本地网关会自动拼接 /chat/completions">
+          <Input
+            value={draft.baseUrl}
+            onChange={(e) => patch({ baseUrl: e.target.value })}
+            placeholder="https://api.example.com/v1"
+            className="font-mono text-xs"
+          />
+        </Field>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="API Key"
+            hint={
+              isEdit && draft.hasApiKey
+                ? `已保存 ····${draft.apiKeyLast4 ?? '????'}，留空表示保持不变`
+                : '新建供应商必填'
+            }
+          >
+            <Input
+              type="password"
+              value={draft.apiKey}
+              onChange={(e) => patch({ apiKey: e.target.value, clearKey: false })}
+              placeholder={isEdit && draft.hasApiKey ? '留空保持现有密钥；输入新值可替换' : 'sk-...'}
+              disabled={draft.clearKey}
+              autoComplete="off"
+            />
+            {isEdit && draft.hasApiKey ? (
+              <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={draft.clearKey}
+                  onChange={(e) => patch({ clearKey: e.target.checked, apiKey: '' })}
+                  className="accent-bad"
+                />
+                清除已保存的密钥
+              </label>
+            ) : null}
+          </Field>
+          <Field label="情报平台标识（可选）" hint="对应情报里的 provider_slug，便于展示与对齐">
+            <Input value={draft.slug} onChange={(e) => patch({ slug: e.target.value })} placeholder="例如 deepseek" className="font-mono text-xs" />
+          </Field>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="自定义 Headers（可选，JSON 对象）" hint="会附加到每个上游请求">
+            <Textarea
+              value={draft.headersText}
+              onChange={(e) => patch({ headersText: e.target.value })}
+              rows={2}
+              placeholder='{"HTTP-Referer": "https://..."}'
+              className="font-mono text-[11.5px]"
+            />
+          </Field>
+          <Field label="备注（可选）">
+            <Textarea value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} rows={2} placeholder="例如：新用户赠送额度、实名后解锁" />
+          </Field>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-panel2/40 px-3 py-2.5">
+          <div>
+            <div className="text-xs font-medium text-fg">启用该供应商</div>
+            <div className="mt-0.5 text-[11px] text-muted">停用后不会参与任何路由，但保留配置和密钥</div>
+          </div>
+          <Switch checked={draft.enabled} onChange={(v) => patch({ enabled: v })} label="启用" />
+        </div>
+
+        {/* 模型列表 */}
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-semibold text-fg">模型（{draft.models.length}）</div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                模型 ID 必须是上游真实 ID；免费模式只会路由勾选了「免费」的模型；标签 fast / smart / reasoning 用于 ft-fast / ft-smart / ft-reasoning 虚拟模型。
+              </div>
+            </div>
+            <Button variant="secondary" size="sm" onClick={addModel}>
+              <Plus className="h-3 w-3" /> 添加模型
+            </Button>
+          </div>
+          <div className="space-y-2">
+            {draft.models.map((m, i) => (
+              <ModelRow
+                key={m.key}
+                index={i}
+                model={m}
+                onChange={(p) => patchModel(m.key, p)}
+                onRemove={() => removeModel(m.key)}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function ModelRow({
+  index,
+  model,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  model: ModelDraft;
+  onChange: (patch: Partial<ModelDraft>) => void;
+  onRemove: () => void;
+}) {
+  const [open, setOpen] = useState(index === 0 && model.id === '' ? false : model.quotaEnabled);
+  const [advanced, setAdvanced] = useState(false);
+
+  return (
+    <div className="rounded-xl border border-line bg-[#0a1120]">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+        <Input
+          value={model.id}
+          onChange={(e) => onChange({ id: e.target.value })}
+          placeholder="上游模型 ID，如 deepseek-chat / glm-4-flash"
+          className="h-8 min-w-[180px] flex-1 font-mono text-xs"
+        />
+        <Input
+          value={model.label}
+          onChange={(e) => onChange({ label: e.target.value })}
+          placeholder="显示名（可选）"
+          className="h-8 w-[130px] text-xs"
+        />
+        <Input
+          value={model.tags}
+          onChange={(e) => onChange({ tags: e.target.value })}
+          placeholder="标签：fast, smart"
+          className="h-8 w-[142px] font-mono text-[11px]"
+          title="逗号分隔：free / fast / smart / reasoning 或自定义标签"
+        />
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1.5 text-[11.5px] text-muted">
+          <input
+            type="checkbox"
+            checked={model.free}
+            onChange={(e) => onChange({ free: e.target.checked })}
+            className="accent-[#38bdf8]"
+          />
+          免费
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1.5 text-[11.5px] text-muted" title="停用后不参与路由">
+          <input
+            type="checkbox"
+            checked={model.enabled}
+            onChange={(e) => onChange({ enabled: e.target.checked })}
+            className="accent-[#38bdf8]"
+          />
+          启用
+        </label>
+        <button
+          type="button"
+          onClick={() => setAdvanced((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[11.5px] text-muted transition hover:bg-panel2 hover:text-fg"
+        >
+          价格与额度 {advanced ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="rounded p-1.5 text-faint transition hover:bg-bad/15 hover:text-bad"
+          title="移除该模型"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {advanced ? (
+        <div className="space-y-3 border-t border-line px-3 py-3">
+          <div>
+            <div className="mb-1.5 text-[11px] font-medium text-muted">计费单价（每 100 万 tokens，用于成本估算；免费模型可留空）</div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div>
+                <Label className="mb-1 text-[10.5px]">输入价格</Label>
+                <Input
+                  value={model.inputPer1m}
+                  onChange={(e) => onChange({ inputPer1m: e.target.value })}
+                  placeholder="0"
+                  className="h-8 text-xs"
+                  inputMode="decimal"
+                />
+              </div>
+              <div>
+                <Label className="mb-1 text-[10.5px]">输出价格</Label>
+                <Input
+                  value={model.outputPer1m}
+                  onChange={(e) => onChange({ outputPer1m: e.target.value })}
+                  placeholder="0"
+                  className="h-8 text-xs"
+                  inputMode="decimal"
+                />
+              </div>
+              <div>
+                <Label className="mb-1 text-[10.5px]">缓存读取</Label>
+                <Input
+                  value={model.cacheReadPer1m}
+                  onChange={(e) => onChange({ cacheReadPer1m: e.target.value })}
+                  placeholder="可选"
+                  className="h-8 text-xs"
+                  inputMode="decimal"
+                />
+              </div>
+              <div>
+                <Label className="mb-1 text-[10.5px]">货币</Label>
+                <Select value={model.currency} onChange={(e) => onChange({ currency: e.target.value })} className="h-8 text-xs">
+                  <option value="CNY">CNY ¥</option>
+                  <option value="USD">USD $</option>
+                </Select>
+              </div>
+              <div>
+                <Label className="mb-1 text-[10.5px]">上下文窗口</Label>
+                <Input
+                  value={model.contextWindow}
+                  onChange={(e) => onChange({ contextWindow: e.target.value })}
+                  placeholder="128000"
+                  className="h-8 text-xs"
+                  inputMode="numeric"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 inline-flex cursor-pointer items-center gap-2 text-[11.5px] font-medium text-muted">
+              <input
+                type="checkbox"
+                checked={model.quotaEnabled}
+                onChange={(e) => {
+                  onChange({ quotaEnabled: e.target.checked });
+                  setOpen(e.target.checked);
+                }}
+                className="accent-[#38bdf8]"
+              />
+              配置免费额度（用于免费模式自动切换：用完后自动换下一个免费模型）
+            </label>
+            {model.quotaEnabled || open ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div>
+                  <Label className="mb-1 text-[10.5px]">额度总量</Label>
+                  <Input
+                    value={model.quotaValue}
+                    onChange={(e) => onChange({ quotaValue: e.target.value })}
+                    placeholder="如 1000000"
+                    className="h-8 text-xs"
+                    inputMode="decimal"
+                    disabled={!model.quotaEnabled}
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1 text-[10.5px]">单位</Label>
+                  <Select
+                    value={model.quotaUnit}
+                    onChange={(e) => onChange({ quotaUnit: e.target.value })}
+                    className="h-8 text-xs"
+                    disabled={!model.quotaEnabled}
+                  >
+                    <option value="tokens">tokens</option>
+                    <option value="requests">requests 请求数</option>
+                    <option value="credits">credits 额度点</option>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="mb-1 text-[10.5px]">重置周期</Label>
+                  <Select
+                    value={model.quotaResetPeriod}
+                    onChange={(e) => onChange({ quotaResetPeriod: e.target.value })}
+                    className="h-8 text-xs"
+                    disabled={!model.quotaEnabled}
+                  >
+                    {RESET_PERIODS.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label className="mb-1 text-[10.5px]">重置时区</Label>
+                  <Input
+                    value={model.quotaResetTz}
+                    onChange={(e) => onChange({ quotaResetTz: e.target.value })}
+                    placeholder="Asia/Shanghai"
+                    className="h-8 text-xs"
+                    disabled={!model.quotaEnabled}
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1 text-[10.5px]">软上限比例</Label>
+                  <Input
+                    value={model.quotaSoftLimit}
+                    onChange={(e) => onChange({ quotaSoftLimit: e.target.value })}
+                    placeholder="0.98"
+                    className="h-8 text-xs"
+                    inputMode="decimal"
+                    disabled={!model.quotaEnabled}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,451 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CheckCircle2,
+  Copy,
+  Database,
+  ExternalLink,
+  FolderOpen,
+  Globe,
+  KeyRound,
+  RefreshCw,
+  Save,
+  ServerCog,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Wifi,
+} from 'lucide-react';
+import type { AppSettings } from '@shared/api';
+import { api, queryKeys } from '@/lib/api';
+import { formatRelativeTime } from '@/lib/format';
+import { toast } from '@/stores/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, Switch } from '@/components/ui';
+import { cn } from '@/lib/utils';
+
+function generateLocalToken(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `ft-local-${hex}`;
+}
+
+export function SettingsPage() {
+  const qc = useQueryClient();
+  const { data: loaded, isLoading } = useQuery({ queryKey: queryKeys.settings, queryFn: () => api.settings.get() });
+  const { data: info } = useQuery({ queryKey: queryKeys.appInfo, queryFn: () => api.app.info(), staleTime: 60_000 });
+  const { data: status } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 5000 });
+  const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
+
+  const [form, setForm] = useState<AppSettings | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    if (loaded && !form) setForm(loaded);
+  }, [loaded, form]);
+
+  const dirty = useMemo(() => {
+    if (!loaded || !form) return false;
+    return (Object.keys(loaded) as Array<keyof AppSettings>).some((k) => {
+      if (k === 'mode') return false; // 模式在「模型路由」页切换
+      return loaded[k] !== form[k];
+    });
+  }, [loaded, form]);
+
+  const save = useMutation({
+    mutationFn: (patch: Partial<AppSettings>) => api.settings.update(patch),
+    onSuccess: (next) => {
+      qc.setQueryData(queryKeys.settings, next);
+      setForm(next);
+      void qc.invalidateQueries({ queryKey: queryKeys.gatewayStatus });
+      void qc.invalidateQueries({ queryKey: queryKeys.clients });
+      toast.success('设置已保存');
+    },
+    onError: (err) => toast.error('保存设置失败', err instanceof Error ? err.message : String(err)),
+  });
+
+  if (isLoading || !form) {
+    return (
+      <div className="space-y-4">
+        <div className="h-16 animate-pulse rounded-xl bg-panel" />
+        <div className="h-64 animate-pulse rounded-xl bg-panel" />
+      </div>
+    );
+  }
+
+  const patch = (p: Partial<AppSettings>) => setForm((f) => (f ? { ...f, ...p } : f));
+
+  const validate = (): string | null => {
+    if (form.baseUrl.trim() !== '' && !/^https?:\/\/.+/i.test(form.baseUrl.trim())) {
+      return '情报后端地址需要以 http:// 或 https:// 开头（留空表示离线使用内置情报）';
+    }
+    const port = Number(form.gatewayPort);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return '本地网关端口需为 1024–65535 之间的整数';
+    const min = Number(form.syncIntervalMinutes);
+    if (!Number.isFinite(min) || min < 1 || min > 1440) return '自动同步间隔需为 1–1440 分钟';
+    if (!/^ft-local-[a-f0-9]{8,}$/i.test(form.gatewayToken.trim())) {
+      return '本地网关 Token 应以 ft-local- 开头并包含至少 8 位十六进制字符';
+    }
+    return null;
+  };
+
+  const doSave = () => {
+    const err = validate();
+    if (err) {
+      toast.error('请检查设置', err);
+      return;
+    }
+    save.mutate({
+      baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
+      intelApiKey: form.intelApiKey.trim(),
+      gatewayToken: form.gatewayToken.trim(),
+      mode: form.mode,
+      gatewayPort: Number(form.gatewayPort),
+      syncIntervalMinutes: Number(form.syncIntervalMinutes),
+      autoStartGateway: form.autoStartGateway,
+    });
+  };
+
+  const testBackend = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      // 保存后再同步，测试的是当前表单里的地址与 Key
+      const err = validate();
+      if (err) {
+        setTestResult({ ok: false, message: err });
+        return;
+      }
+      await api.settings.update({
+        baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
+        intelApiKey: form.intelApiKey.trim(),
+      });
+      const state = await api.intel.syncNow(true);
+      qc.setQueryData(queryKeys.intel, state);
+      if (state.error) {
+        setTestResult({ ok: false, message: state.error });
+      } else {
+        setTestResult({
+          ok: true,
+          message: `连接成功：快照版本 ${state.snapshot?.version ?? '—'}，活动 ${state.snapshot?.offers.length ?? 0} 条，平台 ${state.snapshot?.providers.length ?? 0} 个`,
+        });
+      }
+    } catch (e) {
+      setTestResult({ ok: false, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const restartGateway = async () => {
+    setRestarting(true);
+    try {
+      // 若端口/Token 有未保存修改，先保存
+      if (dirty) {
+        const err = validate();
+        if (err) {
+          toast.error('请先修正设置', err);
+          return;
+        }
+        await api.settings.update({
+          baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
+          intelApiKey: form.intelApiKey.trim(),
+          gatewayToken: form.gatewayToken.trim(),
+          gatewayPort: Number(form.gatewayPort),
+          syncIntervalMinutes: Number(form.syncIntervalMinutes),
+          autoStartGateway: form.autoStartGateway,
+        });
+        setForm(await api.settings.get());
+        void qc.invalidateQueries({ queryKey: queryKeys.settings });
+      }
+      const next = await api.gateway.restart();
+      toast.info('本地网关正在重启…', `监听端口 ${next.port}`);
+      window.setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: queryKeys.gatewayStatus });
+      }, 800);
+    } catch (e) {
+      toast.error('重启本地网关失败', e instanceof Error ? e.message : String(e));
+    } finally {
+      setRestarting(false);
+    }
+  };
+
+  const copy = (text: string, label: string) => {
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success(`已复制${label}`),
+      () => toast.error('复制失败'),
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-fg">设置</h1>
+          <p className="mt-1 text-xs text-muted">
+            FreeToken 桌面端只需要一个可选的情报后端地址（自建的 PHP 服务）即可获得自动更新的免费额度情报；本地路由、供应商与客户端配置完全离线可用。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {dirty ? <Badge variant="warn">有未保存修改</Badge> : <Badge variant="ok"><CheckCircle2 className="h-3 w-3" /> 已保存</Badge>}
+          <Button variant="primary" loading={save.isPending} disabled={!dirty} onClick={doSave}>
+            <Save className="h-3.5 w-3.5" /> 保存设置
+          </Button>
+        </div>
+      </div>
+
+      {/* 情报后端 */}
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Globe className="h-4 w-4 text-accent" /> 情报后端
+            </CardTitle>
+            <p className="mt-1 text-[11.5px] text-muted">
+              后端是自行部署的 PHP (Laravel) 服务，只需要配置一个 DeepSeek API Key 就能自动联网搜索、分析活动链接并生成情报快照。部署步骤见项目 <code className="font-mono text-faint">docs/baota-deploy.md</code>。
+            </p>
+          </div>
+          <Badge variant={intelState?.source === 'remote' ? 'ok' : intelState?.error ? 'warn' : 'muted'}>
+            {intelState?.source === 'remote' ? '已连接远端' : intelState?.error ? '离线' : '内置/缓存'}
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-3.5">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <Field label="后端地址 (Base URL)" hint="例如 https://freetoken.yourdomain.com 或 http://localhost:8000">
+              <Input
+                value={form.baseUrl}
+                onChange={(e) => patch({ baseUrl: e.target.value })}
+                placeholder="https://freetoken.example.com"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field label="后端写入密钥 (X-Api-Key)" hint="对应服务端 .env 的 INTEL_API_KEY；仅提交链接分析/上报时需要">
+              <Input
+                type="password"
+                value={form.intelApiKey}
+                onChange={(e) => patch({ intelApiKey: e.target.value })}
+                placeholder="留空表示服务端未开启写鉴权"
+                className="font-mono text-xs"
+                autoComplete="off"
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" loading={testing} onClick={() => void testBackend()}>
+              <Wifi className="h-3.5 w-3.5" /> 保存并测试连接
+            </Button>
+            <Button
+              variant="ghost"
+              loading={intelState?.syncing}
+              onClick={async () => {
+                const next = await api.intel.syncNow(false);
+                qc.setQueryData(queryKeys.intel, next);
+                if (next.error) toast.warn('同步失败', next.error);
+                else toast.success('情报已是最新');
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> 立即同步情报
+            </Button>
+            <span className="text-[11px] text-faint">
+              上次成功同步：{intelState?.lastSyncAt ? formatRelativeTime(intelState.lastSyncAt) : '尚未同步'}
+            </span>
+          </div>
+          {testResult ? (
+            <div
+              className={cn(
+                'rounded-lg border px-3 py-2.5 text-xs leading-relaxed',
+                testResult.ok ? 'border-ok/35 bg-ok/8 text-ok' : 'border-warn/35 bg-warn/8 text-warn',
+              )}
+            >
+              {testResult.message}
+            </div>
+          ) : null}
+          {intelState?.error && !testResult ? (
+            <div className="rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5 text-xs leading-relaxed text-warn">
+              最近一次同步失败：{intelState.error}
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="自动同步间隔（分钟）" hint="1–1440；应用运行时定时拉取快照与增量事件">
+              <Input
+                value={String(form.syncIntervalMinutes)}
+                onChange={(e) => patch({ syncIntervalMinutes: Number(e.target.value) || 0 })}
+                inputMode="numeric"
+                className="w-40"
+              />
+            </Field>
+            <div className="rounded-lg border border-line bg-panel2/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+              离线提示：未配置后端或后端不可达时，桌面端会使用内置的初始情报快照与本地缓存；你提交的链接分析与领取结果会上报队列，待恢复连接后自动补报。
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* 本地网关 */}
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <ServerCog className="h-4 w-4 text-accent" /> 本地网关
+            </CardTitle>
+            <p className="mt-1 text-[11.5px] text-muted">
+              网关只监听本机回环地址 127.0.0.1，所有客户端都通过 Bearer Token 或 x-api-key 鉴权。修改端口或 Token 后需要重启网关（会同步更新客户端配置预览）。
+            </p>
+          </div>
+          <Badge variant={status?.running ? 'ok' : 'bad'}>
+            <span className={cn('inline-block h-1.5 w-1.5 rounded-full', status?.running ? 'bg-ok' : 'bg-bad')} />
+            {status?.running ? '运行中' : '未运行'}
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-3.5">
+          <div className="grid gap-3 sm:grid-cols-[160px_minmax(0,1fr)]">
+            <Field label="监听端口" hint="1024–65535">
+              <Input
+                value={String(form.gatewayPort)}
+                onChange={(e) => patch({ gatewayPort: Number(e.target.value) || 0 })}
+                inputMode="numeric"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field label="本地访问 Token（客户端 API Key）" hint="形如 ft-local-<36位十六进制>">
+              <div className="flex gap-1.5">
+                <Input
+                  type={showKey ? 'text' : 'password'}
+                  value={form.gatewayToken}
+                  onChange={(e) => patch({ gatewayToken: e.target.value })}
+                  className="font-mono text-xs"
+                  autoComplete="off"
+                />
+                <Button variant="secondary" size="sm" className="h-9 shrink-0" onClick={() => setShowKey((v) => !v)}>
+                  {showKey ? '隐藏' : '显示'}
+                </Button>
+                <Button variant="secondary" size="sm" className="h-9 shrink-0" onClick={() => copy(form.gatewayToken, ' Token')}>
+                  <Copy className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9 shrink-0"
+                  onClick={() => patch({ gatewayToken: generateLocalToken() })}
+                  title="生成新的随机 Token（保存后重启网关，并需要重新写入客户端配置）"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> 重新生成
+                </Button>
+              </div>
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel2/40 px-3 py-2.5">
+            <div>
+              <div className="text-xs font-medium text-fg">开机启动应用时自动启动本地网关</div>
+              <div className="mt-0.5 text-[11px] text-muted">关闭后可在「模型路由」页或下方按钮手动启动/重启</div>
+            </div>
+            <Switch checked={form.autoStartGateway} onChange={(v) => patch({ autoStartGateway: v })} label="自动启动网关" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" loading={restarting} onClick={() => void restartGateway()}>
+              <RefreshCw className="h-3.5 w-3.5" /> 保存并重启网关
+            </Button>
+            <span className="text-[11px] text-faint">
+              当前：http://127.0.0.1:{status?.port ?? form.gatewayPort}/v1
+              {status?.startedAt ? ` · 启动于 ${formatRelativeTime(status.startedAt)}` : ''}
+            </span>
+          </div>
+          {status?.lastError ? (
+            <div className="rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-[11.5px] text-bad">网关错误：{status.lastError}</div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {/* 数据与安全 */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-ok" /> 安全与隐私
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-[11.5px] leading-relaxed text-muted">
+            <p>· 供应商 API Key 使用操作系统安全存储（Windows DPAPI / macOS Keychain）加密后保存在本地 SQLite，渲染进程永远拿不到明文，仅在主进程与网关子进程之间传递。</p>
+            <p>· 本地网关只绑定 127.0.0.1，不对外网开放；所有 /v1 接口都校验本地 Token。</p>
+            <p>· 领取流程使用独立沙箱 WebContentsView 与按平台隔离的持久化分区，不读取或上传账号密码；验证码/人机验证需你手动完成，绝不绕过平台风控。</p>
+            <p>· 情报后端只接收链接分析请求与匿名的领取成功/失败回报，不包含密钥、Cookie 或对话内容。</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Database className="h-4 w-4 text-accent" /> 本地数据与关于
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2">
+              <div className="text-[10.5px] text-faint">数据目录（SQLite + 本地配置）</div>
+              <div className="mt-0.5 flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate font-mono text-[11px] text-fg/85">{info?.userDataDir ?? '—'}</span>
+                {info?.userDataDir ? (
+                  <button
+                    type="button"
+                    onClick={() => void api.app.showItemInFolder(info.dbPath)}
+                    className="rounded p-1 text-faint transition hover:bg-panel2 hover:text-accent"
+                    title="在文件夹中显示数据库"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2">
+              <div className="text-[10.5px] text-faint">客户端配置文件默认位置</div>
+              <div className="mt-0.5 space-y-0.5 font-mono text-[11px] text-fg/85">
+                <div>~/.config/opencode/opencode.json</div>
+                <div>~/.claude/settings.json</div>
+                <div>~/.codex/config.toml</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
+              <span>
+                FreeToken Desktop v{info?.version ?? '0.1.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal('https://opencode.ai/docs/config/')}>
+                <ExternalLink className="h-3 w-3" /> OpenCode 配置文档
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 快速开始提示 */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Terminal className="h-4 w-4 text-accent2" /> 快速上手
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ol className="grid gap-2 text-[12px] leading-relaxed text-muted sm:grid-cols-2 lg:grid-cols-4">
+            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-fg"><KeyRound className="h-3.5 w-3.5 text-accent" /> 1. 发现与领取</div>
+              <p className="mt-1">在「情报中心」查看免费额度活动，到「登录领取」打开平台登录页并完成领取。</p>
+            </li>
+            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-fg"><ServerCog className="h-3.5 w-3.5 text-accent" /> 2. 接入供应商</div>
+              <p className="mt-1">在「供应商」填入平台 Base URL、API Key 与模型，勾选哪些模型免费并登记免费额度。</p>
+            </li>
+            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-fg"><Sparkles className="h-3.5 w-3.5 text-accent" /> 3. 配置客户端</div>
+              <p className="mt-1">在「客户端配置」一键写入 OpenCode / Claude Code / Codex，指向本地网关虚拟模型 ft-auto / ft-free。</p>
+            </li>
+            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+              <div className="flex items-center gap-1.5 font-semibold text-fg"><RefreshCw className="h-3.5 w-3.5 text-accent" /> 4. 自动切换与统计</div>
+              <p className="mt-1">在「模型路由」切换普通/免费模式并预演路由；在「用量统计」查看 token 与费用折线图。</p>
+            </li>
+          </ol>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
