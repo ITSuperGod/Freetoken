@@ -284,7 +284,12 @@ export class UsageService {
       costCny: 0,
       costUsd: 0,
       costOther: 0,
+      avgLatencyMs: 0,
+      streamRequests: 0,
+      freeRequests: 0,
+      freeTokens: 0,
     };
+    let successLatencySum = 0;
     const bump = (map: Map<string, UsageBreakdownRow>, key: string, name: string, r: UsageRow): void => {
       let row = map.get(key);
       if (!row) {
@@ -306,7 +311,15 @@ export class UsageService {
       summary.completionTokens += r.completion_tokens;
       summary.totalTokens += r.total_tokens;
       summary.cachedTokens += r.cached_tokens;
-      if (r.status === 'ok') summary.successRequests += 1;
+      if (r.status === 'ok') {
+        summary.successRequests += 1;
+        successLatencySum += r.latency_ms;
+      }
+      if (r.stream === 1) summary.streamRequests += 1;
+      if (r.mode === 'free') {
+        summary.freeRequests += 1;
+        summary.freeTokens += r.total_tokens;
+      }
       if (r.cost !== null && r.cost !== undefined) {
         if (r.currency === 'USD') summary.costUsd += r.cost;
         else if (r.currency === 'CNY') summary.costCny += r.cost;
@@ -338,6 +351,7 @@ export class UsageService {
       byMode: finalizeRows(byModeMap),
       summary: {
         ...summary,
+        avgLatencyMs: summary.successRequests > 0 ? Math.round(successLatencySum / summary.successRequests) : 0,
         costCny: round6(summary.costCny),
         costUsd: round6(summary.costUsd),
         costOther: round6(summary.costOther),

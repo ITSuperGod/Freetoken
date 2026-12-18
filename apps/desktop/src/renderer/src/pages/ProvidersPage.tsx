@@ -434,7 +434,7 @@ export function ProvidersPage() {
                                   ? 'border-line bg-panel2/40 text-faint line-through'
                                   : isFree
                                     ? 'border-accent/30 bg-accent/8 text-fg'
-                                    : 'border-line bg-[#0a1120] text-fg/90',
+                                    : 'border-line bg-slate-50 text-fg/90',
                               ].join(' ')}
                             >
                               <span className="font-mono text-[11px]">{m.id}</span>
@@ -537,7 +537,7 @@ export function ProvidersPage() {
                 key={o.id}
                 type="button"
                 onClick={() => openImport(o)}
-                className="flex w-full items-start justify-between gap-3 rounded-lg border border-line bg-[#0a1120] px-3 py-2.5 text-left transition hover:border-accent/40 hover:bg-panel2/60"
+                className="flex w-full items-start justify-between gap-3 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-left transition hover:border-accent/40 hover:bg-panel2/60"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -843,7 +843,7 @@ function ModelRow({
   const [advanced, setAdvanced] = useState(false);
 
   return (
-    <div className="rounded-xl border border-line bg-[#0a1120]">
+    <div className="rounded-xl border border-line bg-slate-50">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
         <Input
           value={model.id}
@@ -869,7 +869,7 @@ function ModelRow({
             type="checkbox"
             checked={model.free}
             onChange={(e) => onChange({ free: e.target.checked })}
-            className="accent-[#38bdf8]"
+            className="accent-[#2563eb]"
           />
           免费
         </label>
@@ -878,7 +878,7 @@ function ModelRow({
             type="checkbox"
             checked={model.enabled}
             onChange={(e) => onChange({ enabled: e.target.checked })}
-            className="accent-[#38bdf8]"
+            className="accent-[#2563eb]"
           />
           启用
         </label>
@@ -963,7 +963,7 @@ function ModelRow({
                   onChange({ quotaEnabled: e.target.checked });
                   setOpen(e.target.checked);
                 }}
-                className="accent-[#38bdf8]"
+                className="accent-[#2563eb]"
               />
               配置免费额度（用于免费模式自动切换：用完后自动换下一个免费模型）
             </label>

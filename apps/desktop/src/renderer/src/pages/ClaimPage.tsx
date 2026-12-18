@@ -340,7 +340,7 @@ export function ClaimPage() {
   return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
       {/* 左栏：活动与平台 */}
-      <aside className="flex w-[292px] shrink-0 flex-col border-r border-line bg-[#080d19]">
+      <aside className="flex w-[292px] shrink-0 flex-col border-r border-line bg-white">
         <div className="space-y-2.5 border-b border-line px-3.5 py-3.5">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
@@ -479,9 +479,9 @@ export function ClaimPage() {
       </aside>
 
       {/* 中间：内嵌浏览器区域 */}
-      <section className="flex min-w-0 flex-1 flex-col bg-[#070c16]">
+      <section className="flex min-w-0 flex-1 flex-col bg-slate-50">
         {/* 浏览器工具栏 */}
-        <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-[#080d19] px-3">
+        <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-white px-3">
           <button
             type="button"
             disabled={!session?.canGoBack}
@@ -518,7 +518,7 @@ export function ClaimPage() {
           >
             <Home className="h-4 w-4" />
           </button>
-          <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-[#0a1120] px-2.5">
+          <div className="mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-slate-50 px-2.5">
             {session?.loading ? (
               <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
             ) : session ? (
@@ -549,7 +549,7 @@ export function ClaimPage() {
         <div className="relative min-h-0 flex-1 p-3">
           <div
             ref={containerRef}
-            className="relative h-full w-full overflow-hidden rounded-xl border border-line bg-[#0b1220]"
+            className="relative h-full w-full overflow-hidden rounded-xl border border-line bg-white"
           >
             {!hasSession ? (
               <div className="flex h-full items-center justify-center p-6">
@@ -634,7 +634,7 @@ export function ClaimPage() {
       </section>
 
       {/* 右栏：攻略与上报 */}
-      <aside className="flex w-[336px] shrink-0 flex-col overflow-y-auto border-l border-line bg-[#080d19]">
+      <aside className="flex w-[336px] shrink-0 flex-col overflow-y-auto border-l border-line bg-white">
         {selectedOffer ? (
           <>
             <div className="border-b border-line px-4 py-3.5">
@@ -652,7 +652,7 @@ export function ClaimPage() {
               {selectedOffer.free_models.length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-1">
                   {selectedOffer.free_models.slice(0, 6).map((m) => (
-                    <code key={m} className="rounded border border-line bg-[#0a1120] px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                    <code key={m} className="rounded border border-line bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-muted">
                       {m}
                     </code>
                   ))}
@@ -706,7 +706,7 @@ export function ClaimPage() {
                   </div>
 
                   {activePlaybook.guide.length > 0 ? (
-                    <ul className="space-y-1 rounded-lg border border-line bg-[#0a1120] px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
+                    <ul className="space-y-1 rounded-lg border border-line bg-slate-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
                       {activePlaybook.guide.map((g, i) => (
                         <li key={i} className="flex gap-1.5">
                           <span className="text-faint">{i + 1}.</span>
@@ -734,7 +734,7 @@ export function ClaimPage() {
                                     ? 'border-ok/25 bg-ok/6'
                                     : st?.status === 'running' || isCurrent
                                       ? 'border-accent/40 bg-accent/10'
-                                      : 'border-line/70 bg-[#0a1120]/60',
+                                      : 'border-line/70 bg-slate-50',
                             )}
                           >
                             <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-panel2 font-mono text-[9.5px] text-muted">

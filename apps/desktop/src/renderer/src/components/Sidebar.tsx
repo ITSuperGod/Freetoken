@@ -22,26 +22,27 @@ interface NavItem {
 
 const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
-    title: '发现',
+    title: '概览',
+    items: [{ id: 'stats', label: '用量总览', icon: <ChartColumnBig className="h-[17px] w-[17px]" /> }],
+  },
+  {
+    title: '路由与接入',
+    items: [
+      { id: 'routing', label: '模型路由', icon: <Route className="h-[17px] w-[17px]" /> },
+      { id: 'providers', label: '供应商', icon: <Server className="h-[17px] w-[17px]" /> },
+      { id: 'clients', label: '客户端配置', icon: <Cable className="h-[17px] w-[17px]" /> },
+    ],
+  },
+  {
+    title: '免费额度',
     items: [
       { id: 'intel', label: '情报中心', icon: <Radar className="h-[17px] w-[17px]" /> },
       { id: 'claim', label: '登录领取', icon: <KeyRound className="h-[17px] w-[17px]" /> },
     ],
   },
   {
-    title: '接入',
-    items: [
-      { id: 'providers', label: '供应商', icon: <Server className="h-[17px] w-[17px]" /> },
-      { id: 'clients', label: '客户端配置', icon: <Cable className="h-[17px] w-[17px]" /> },
-      { id: 'routing', label: '模型路由', icon: <Route className="h-[17px] w-[17px]" /> },
-    ],
-  },
-  {
-    title: '洞察',
-    items: [
-      { id: 'stats', label: '用量统计', icon: <ChartColumnBig className="h-[17px] w-[17px]" /> },
-      { id: 'settings', label: '设置', icon: <Settings className="h-[17px] w-[17px]" /> },
-    ],
+    title: '系统',
+    items: [{ id: 'settings', label: '设置', icon: <Settings className="h-[17px] w-[17px]" /> }],
   },
 ];
 
@@ -56,21 +57,21 @@ export function Sidebar() {
   const { data: info } = useQuery({ queryKey: queryKeys.appInfo, queryFn: () => api.app.info(), staleTime: 60_000 });
 
   return (
-    <aside className="flex h-full w-[212px] shrink-0 flex-col border-r border-line bg-[#080d19]">
+    <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-line bg-white">
       <div className="flex items-center gap-2.5 px-4 pt-5 pb-4">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-accent to-accent2 shadow-[0_6px_20px_-6px_rgba(56,189,248,0.7)]">
-          <Sparkles className="h-4 w-4 text-white" />
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 shadow-sm shadow-blue-600/25">
+          <Sparkles className="h-[18px] w-[18px] text-white" />
         </div>
         <div className="leading-tight">
-          <div className="text-[14px] font-bold tracking-tight text-fg">FreeToken</div>
-          <div className="text-[10.5px] tracking-wide text-faint">免费额度 · 智能路由</div>
+          <div className="text-[15px] font-bold tracking-tight text-slate-900">FreeToken</div>
+          <div className="text-[10.5px] tracking-wide text-slate-400">Token 用量 · 智能路由</div>
         </div>
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2.5 py-1">
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
         {NAV_GROUPS.map((group) => (
           <div key={group.title}>
-            <div className="px-2.5 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-faint uppercase">{group.title}</div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-semibold tracking-[0.12em] text-slate-400 uppercase">{group.title}</div>
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const active = page === item.id;
@@ -80,14 +81,14 @@ export function Sidebar() {
                     type="button"
                     onClick={() => setPage(item.id)}
                     className={cn(
-                      'group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13px] font-medium transition-all',
+                      'group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors',
                       active
-                        ? 'bg-gradient-to-r from-accent/16 to-accent2/10 text-fg shadow-[inset_0_0_0_1px_rgba(56,189,248,0.25)]'
-                        : 'text-muted hover:bg-panel2/70 hover:text-fg',
+                        ? 'bg-blue-50 font-semibold text-blue-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                     )}
                   >
                     {active ? <span className="absolute top-1/2 left-0 h-4 w-[3px] -translate-y-1/2 rounded-r bg-accent" /> : null}
-                    <span className={cn('transition-colors', active ? 'text-accent' : 'text-faint group-hover:text-muted')}>{item.icon}</span>
+                    <span className={cn('transition-colors', active ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600')}>{item.icon}</span>
                     {item.label}
                   </button>
                 );
@@ -101,33 +102,33 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setPage('routing')}
-          className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-panel2/70"
+          className="flex w-full items-center gap-2 rounded-xl border border-line bg-slate-50 px-2.5 py-2 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/60"
           title="查看本地网关状态"
         >
           <span
             className={cn(
               'h-2 w-2 shrink-0 rounded-full',
-              status?.running ? 'live-dot bg-ok' : 'bg-bad/80',
+              status?.running ? 'live-dot bg-emerald-500' : 'bg-red-500',
             )}
           />
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate text-[11.5px] font-medium text-fg">
+            <div className="truncate text-[11.5px] font-medium text-slate-800">
               本地网关{status?.running ? '运行中' : '未运行'}
             </div>
-            <div className="truncate font-mono text-[10px] text-faint">
+            <div className="truncate font-mono text-[10px] text-slate-400">
               127.0.0.1:{status?.port ?? 18610}
             </div>
           </div>
           <span
             className={cn(
-              'rounded px-1.5 py-0.5 text-[10px] font-medium',
-              status?.mode === 'free' ? 'bg-ok/15 text-ok' : 'bg-accent/12 text-accent',
+              'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
+              status?.mode === 'free' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700',
             )}
           >
             {status?.mode === 'free' ? '免费' : '普通'}
           </span>
         </button>
-        <div className="mt-1.5 px-1.5 text-[10px] text-faint">v{info?.version ?? '0.1.0'} · 本地数据</div>
+        <div className="mt-2 px-1 text-[10px] text-slate-400">v{info?.version ?? '0.1.0'} · 本地数据</div>
       </div>
     </aside>
   );

@@ -382,7 +382,7 @@ export function SettingsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2">
+            <div className="rounded-lg border border-line bg-slate-50 px-3 py-2">
               <div className="text-[10.5px] text-faint">数据目录（SQLite + 本地配置）</div>
               <div className="mt-0.5 flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate font-mono text-[11px] text-fg/85">{info?.userDataDir ?? '—'}</span>
@@ -398,7 +398,7 @@ export function SettingsPage() {
                 ) : null}
               </div>
             </div>
-            <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2">
+            <div className="rounded-lg border border-line bg-slate-50 px-3 py-2">
               <div className="text-[10.5px] text-faint">客户端配置文件默认位置</div>
               <div className="mt-0.5 space-y-0.5 font-mono text-[11px] text-fg/85">
                 <div>~/.config/opencode/opencode.json</div>
@@ -427,19 +427,19 @@ export function SettingsPage() {
         </CardHeader>
         <CardContent>
           <ol className="grid gap-2 text-[12px] leading-relaxed text-muted sm:grid-cols-2 lg:grid-cols-4">
-            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+            <li className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
               <div className="flex items-center gap-1.5 font-semibold text-fg"><KeyRound className="h-3.5 w-3.5 text-accent" /> 1. 发现与领取</div>
               <p className="mt-1">在「情报中心」查看免费额度活动，到「登录领取」打开平台登录页并完成领取。</p>
             </li>
-            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+            <li className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
               <div className="flex items-center gap-1.5 font-semibold text-fg"><ServerCog className="h-3.5 w-3.5 text-accent" /> 2. 接入供应商</div>
               <p className="mt-1">在「供应商」填入平台 Base URL、API Key 与模型，勾选哪些模型免费并登记免费额度。</p>
             </li>
-            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+            <li className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
               <div className="flex items-center gap-1.5 font-semibold text-fg"><Sparkles className="h-3.5 w-3.5 text-accent" /> 3. 配置客户端</div>
               <p className="mt-1">在「客户端配置」一键写入 OpenCode / Claude Code / Codex，指向本地网关虚拟模型 ft-auto / ft-free。</p>
             </li>
-            <li className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+            <li className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
               <div className="flex items-center gap-1.5 font-semibold text-fg"><RefreshCw className="h-3.5 w-3.5 text-accent" /> 4. 自动切换与统计</div>
               <p className="mt-1">在「模型路由」切换普通/免费模式并预演路由；在「用量统计」查看 token 与费用折线图。</p>
             </li>

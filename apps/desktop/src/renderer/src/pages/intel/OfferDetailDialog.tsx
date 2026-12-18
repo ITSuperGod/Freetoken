@@ -87,7 +87,7 @@ export function OfferDetailDialog({
         </div>
 
         {offer.api_base_url ? (
-          <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+          <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
             <div className="mb-1 text-[11px] font-medium text-muted">API Base URL（可在「供应商」中一键使用）</div>
             <div className="flex items-center justify-between gap-2">
               <code className="truncate font-mono text-xs text-accent">{offer.api_base_url}</code>
@@ -133,7 +133,7 @@ export function OfferDetailDialog({
           ) : (
             <div className="space-y-2">
               {offer.evidence.map((ev, i) => (
-                <blockquote key={`${ev.url}-${i}`} className="rounded-lg border border-line bg-[#0a1120] px-3 py-2.5">
+                <blockquote key={`${ev.url}-${i}`} className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
                   <p className="text-xs leading-relaxed text-fg/85">“{ev.quote}”</p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
                     {ev.url ? (
@@ -162,7 +162,7 @@ export function OfferDetailDialog({
           ) : (
             <div className="space-y-3">
               {offer.claim_playbooks.map((pb) => (
-                <div key={pb.id ?? pb.platform} className="rounded-lg border border-line bg-[#0a1120] p-3">
+                <div key={pb.id ?? pb.platform} className="rounded-lg border border-line bg-slate-50 p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="violet">{playbookKindLabel(pb.kind)}</Badge>
                     <span className="text-xs font-medium text-fg">{pb.platform || '默认攻略'}</span>

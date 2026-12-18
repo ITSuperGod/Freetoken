@@ -7,14 +7,13 @@ type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 
 type ButtonSize = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary:
-    'bg-accent text-[#04121f] hover:bg-[#67cbfa] active:bg-[#22a8e8] shadow-[0_0_0_1px_rgba(56,189,248,0.35),0_6px_18px_-8px_rgba(56,189,248,0.55)] font-semibold',
-  secondary: 'bg-panel2 text-fg hover:bg-[#1a2742] border border-line hover:border-line2',
-  outline: 'bg-transparent text-fg border border-line2 hover:bg-panel2',
-  ghost: 'bg-transparent text-muted hover:text-fg hover:bg-panel2',
-  danger: 'bg-bad/15 text-bad border border-bad/35 hover:bg-bad/25',
-  success: 'bg-ok/15 text-ok border border-ok/35 hover:bg-ok/25',
-  violet: 'bg-accent2/20 text-[#c4b5fd] border border-accent2/40 hover:bg-accent2/30',
+  primary: 'bg-accent text-white hover:bg-blue-700 active:bg-blue-800 shadow-sm shadow-blue-600/20 font-semibold',
+  secondary: 'bg-white text-fg hover:bg-slate-50 border border-line2 hover:border-slate-300 shadow-sm',
+  outline: 'bg-transparent text-fg border border-line2 hover:bg-slate-50',
+  ghost: 'bg-transparent text-muted hover:text-fg hover:bg-slate-100',
+  danger: 'bg-red-50 text-red-600 border border-red-200 hover:bg-red-100',
+  success: 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100',
+  violet: 'bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100',
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
@@ -41,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type="button"
       disabled={disabled || loading}
       className={cn(
-        'inline-flex select-none items-center justify-center whitespace-nowrap transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-45',
+        'inline-flex select-none items-center justify-center whitespace-nowrap transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-45',
         buttonVariants[variant],
         buttonSizes[size],
         className,
@@ -57,7 +56,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 // ---------- Card ----------
 export function Card({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('rounded-xl border border-line bg-panel shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)]', className)} {...props}>
+    <div
+      className={cn(
+        'rounded-xl border border-line bg-panel shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-18px_rgba(15,23,42,0.18)]',
+        className,
+      )}
+      {...props}
+    >
       {children}
     </div>
   );
@@ -83,14 +88,14 @@ export function CardContent({ className, children }: { className?: string; child
 type BadgeVariant = 'default' | 'ok' | 'warn' | 'bad' | 'accent' | 'violet' | 'outline' | 'muted';
 
 const badgeVariants: Record<BadgeVariant, string> = {
-  default: 'bg-panel2 text-fg border-line',
-  ok: 'bg-ok/12 text-ok border-ok/30',
-  warn: 'bg-warn/12 text-warn border-warn/30',
-  bad: 'bg-bad/12 text-bad border-bad/30',
-  accent: 'bg-accent/12 text-accent border-accent/30',
-  violet: 'bg-accent2/15 text-[#c4b5fd] border-accent2/35',
+  default: 'bg-slate-100 text-slate-700 border-slate-200',
+  ok: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  warn: 'bg-amber-50 text-amber-700 border-amber-200',
+  bad: 'bg-red-50 text-red-600 border-red-200',
+  accent: 'bg-blue-50 text-blue-700 border-blue-200',
+  violet: 'bg-violet-50 text-violet-700 border-violet-200',
   outline: 'bg-transparent text-muted border-line2',
-  muted: 'bg-panel2/60 text-muted border-line',
+  muted: 'bg-slate-50 text-slate-500 border-slate-200',
 };
 
 export function Badge({
@@ -127,7 +132,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     <input
       ref={ref}
       className={cn(
-        'h-9 w-full rounded-lg border border-line bg-[#0a1120] px-3 text-[13px] text-fg outline-none transition placeholder:text-faint focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        'h-9 w-full rounded-lg border border-line2/80 bg-white px-3 text-[13px] text-fg outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:bg-slate-50 disabled:opacity-60',
         className,
       )}
       {...props}
@@ -143,7 +148,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
     <textarea
       ref={ref}
       className={cn(
-        'w-full resize-y rounded-lg border border-line bg-[#0a1120] px-3 py-2 text-[13px] leading-relaxed text-fg outline-none transition placeholder:text-faint focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        'w-full resize-y rounded-lg border border-line2/80 bg-white px-3 py-2 text-[13px] leading-relaxed text-fg outline-none transition placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:opacity-60',
         className,
       )}
       {...props}
@@ -153,7 +158,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 
 export function Label({ children, className, htmlFor, hint }: { children: ReactNode; className?: string; htmlFor?: string; hint?: ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className={cn('mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-muted', className)}>
+    <label htmlFor={htmlFor} className={cn('mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-slate-700', className)}>
       <span>{children}</span>
       {hint ? <span className="text-[11px] font-normal text-faint">{hint}</span> : null}
     </label>
@@ -194,7 +199,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
     <select
       ref={ref}
       className={cn(
-        'h-9 w-full appearance-none rounded-lg border border-line bg-[#0a1120] bg-[url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 fill=%27none%27 stroke=%27%238a99b5%27 stroke-width=%272%27%3E%3Cpath d=%27M2 4l4 4 4-4%27/%3E%3C/svg%3E")] bg-[length:12px] bg-[right_10px_center] bg-no-repeat px-3 pr-7 text-[13px] text-fg outline-none focus:border-accent/70 focus:ring-2 focus:ring-accent/15 disabled:opacity-50',
+        'h-9 w-full appearance-none rounded-lg border border-line2/80 bg-white bg-[url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 fill=%27none%27 stroke=%27%2364748b%27 stroke-width=%272%27%3E%3Cpath d=%27M2 4l4 4 4-4%27/%3E%3C/svg%3E")] bg-[length:12px] bg-[right_10px_center] bg-no-repeat px-3 pr-7 text-[13px] text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:opacity-60',
         className,
       )}
       {...props}
@@ -227,8 +232,8 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'border-accent/60 bg-accent/80' : 'border-line2 bg-[#0a1120]',
+        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'border-accent bg-accent' : 'border-line2 bg-slate-200',
         className,
       )}
     >
@@ -271,10 +276,10 @@ export function Dialog({
 
   if (!open) return null;
   return (
-    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         className={cn(
-          'animate-in-up flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-line2 bg-panel shadow-[0_30px_80px_-20px_rgba(0,0,0,0.95)]',
+          'animate-in-up flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_30px_80px_-24px_rgba(15,23,42,0.35)]',
           width,
         )}
         onMouseDown={(e) => e.stopPropagation()}
@@ -289,7 +294,7 @@ export function Dialog({
           </Button>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer ? <div className="flex items-center justify-end gap-2 border-t border-line bg-[#0a1120]/60 px-5 py-3">{footer}</div> : null}
+        {footer ? <div className="flex items-center justify-end gap-2 border-t border-line bg-slate-50 px-5 py-3">{footer}</div> : null}
       </div>
     </div>
   );
@@ -318,8 +323,8 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col items-center justify-center rounded-xl border border-dashed border-line px-6 py-10 text-center', className)}>
-      {icon ? <div className="mb-3 text-faint">{icon}</div> : null}
+    <div className={cn('flex flex-col items-center justify-center rounded-xl border border-dashed border-line2 bg-white/70 px-6 py-10 text-center', className)}>
+      {icon ? <div className="mb-3 text-slate-400">{icon}</div> : null}
       <p className="text-sm font-medium text-fg">{title}</p>
       {description ? <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
@@ -339,7 +344,7 @@ export function SegmentedControl<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn('inline-flex items-center gap-0.5 rounded-lg border border-line bg-[#0a1120] p-0.5', className)}>
+    <div className={cn('inline-flex items-center gap-0.5 rounded-lg border border-line bg-slate-100/80 p-0.5', className)}>
       {options.map((opt) => (
         <button
           key={opt.value}
@@ -347,7 +352,7 @@ export function SegmentedControl<T extends string>({
           onClick={() => onChange(opt.value)}
           className={cn(
             'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors',
-            value === opt.value ? 'bg-panel2 text-fg shadow-sm ring-1 ring-line2' : 'text-muted hover:text-fg',
+            value === opt.value ? 'bg-white text-fg shadow-sm ring-1 ring-line' : 'text-muted hover:text-fg',
           )}
         >
           {opt.icon}
@@ -359,7 +364,5 @@ export function SegmentedControl<T extends string>({
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="rounded border border-line2 bg-panel2 px-1.5 py-0.5 font-mono text-[10px] text-muted">{children}</kbd>
-  );
+  return <kbd className="rounded border border-line2 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-muted">{children}</kbd>;
 }

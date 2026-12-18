@@ -30,7 +30,7 @@ interface UiState {
 let toastSeq = 1;
 
 export const useUiStore = create<UiState>((set) => ({
-  page: 'intel',
+  page: 'stats',
   setPage: (page) => set({ page }),
   claimFocusOfferId: null,
   openClaimForOffer: (offerId) => set({ claimFocusOfferId: offerId, page: 'claim' }),

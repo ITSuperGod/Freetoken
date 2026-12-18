@@ -246,7 +246,7 @@ export function IntelPage() {
                 'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors',
                 filter.onlyPlayable
                   ? 'border-accent/50 bg-accent/12 text-accent'
-                  : 'border-line bg-[#0a1120] text-muted hover:text-fg',
+                  : 'border-line bg-slate-50 text-muted hover:text-fg',
               ].join(' ')}
               title="只显示带自动领取攻略或来源链接的活动"
             >
@@ -425,7 +425,7 @@ function OfferCard({
         {offer.free_models.length > 0 ? (
           <div className="mt-2.5 flex flex-wrap gap-1">
             {offer.free_models.slice(0, 5).map((m) => (
-              <code key={m} className="rounded border border-line bg-[#0a1120] px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
+              <code key={m} className="rounded border border-line bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
                 {m}
               </code>
             ))}
@@ -436,7 +436,7 @@ function OfferCard({
         ) : null}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line bg-[#0a1120]/50 px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-t border-line bg-slate-50 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2 text-[11px] text-faint">
           {offer.evidence.length > 0 ? (
             <span className="inline-flex items-center gap-1">

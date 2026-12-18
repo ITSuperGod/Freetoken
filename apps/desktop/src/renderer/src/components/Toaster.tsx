@@ -3,10 +3,10 @@ import { useUiStore, type ToastItem } from '@/stores/ui';
 import { cn } from '@/lib/utils';
 
 const styles: Record<ToastItem['kind'], { icon: React.ReactNode; ring: string }> = {
-  success: { icon: <CheckCircle2 className="h-4 w-4 text-ok" />, ring: 'border-ok/35' },
-  error: { icon: <XCircle className="h-4 w-4 text-bad" />, ring: 'border-bad/40' },
-  info: { icon: <Info className="h-4 w-4 text-accent" />, ring: 'border-accent/35' },
-  warn: { icon: <AlertTriangle className="h-4 w-4 text-warn" />, ring: 'border-warn/40' },
+  success: { icon: <CheckCircle2 className="h-4 w-4 text-ok" />, ring: 'border-emerald-200' },
+  error: { icon: <XCircle className="h-4 w-4 text-bad" />, ring: 'border-red-200' },
+  info: { icon: <Info className="h-4 w-4 text-accent" />, ring: 'border-blue-200' },
+  warn: { icon: <AlertTriangle className="h-4 w-4 text-warn" />, ring: 'border-amber-200' },
 };
 
 export function Toaster() {
@@ -21,7 +21,7 @@ export function Toaster() {
           <div
             key={t.id}
             className={cn(
-              'animate-in-up pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-panel/95 px-3.5 py-3 shadow-[0_18px_50px_-12px_rgba(0,0,0,0.9)] backdrop-blur',
+              'animate-in-up pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-white px-3.5 py-3 shadow-[0_16px_40px_-12px_rgba(15,23,42,0.22)]',
               s.ring,
             )}
           >

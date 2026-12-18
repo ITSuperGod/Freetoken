@@ -149,7 +149,7 @@ function createWindow(claim: ClaimService): void {
     minHeight: 720,
     show: false,
     title: 'FreeToken',
-    backgroundColor: '#0a0f1a',
+    backgroundColor: '#f4f6fb',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

@@ -154,7 +154,7 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
         </Field>
 
         {submissionId !== null && sub ? (
-          <div className="rounded-xl border border-line bg-[#0a1120] p-4">
+          <div className="rounded-xl border border-line bg-slate-50 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[13px] font-medium text-fg">
                 {sub.status === 'completed' ? (

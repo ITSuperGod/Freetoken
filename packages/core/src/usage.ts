@@ -39,6 +39,11 @@ export interface UsageSummary {
   costCny: number;
   costUsd: number;
   costOther: number;
+  /** 成功请求的平均耗时（毫秒） */
+  avgLatencyMs: number;
+  streamRequests: number;
+  freeRequests: number;
+  freeTokens: number;
 }
 
 export type CooldownReason = 'rate_limit' | 'quota' | 'server_error' | 'network' | 'not_found' | 'auth';

@@ -1,19 +1,19 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-bg: #070b14;
-  --color-panel: #0d1424;
-  --color-panel2: #131d33;
-  --color-line: #1f2c49;
-  --color-line2: #2b3b60;
-  --color-fg: #e8eef8;
-  --color-muted: #8a99b5;
-  --color-faint: #5b6a86;
-  --color-accent: #38bdf8;
-  --color-accent2: #8b5cf6;
-  --color-ok: #34d399;
-  --color-warn: #fbbf24;
-  --color-bad: #f87171;
+  --color-bg: #f4f6fb;
+  --color-panel: #ffffff;
+  --color-panel2: #f1f5f9;
+  --color-line: #e5eaf2;
+  --color-line2: #cbd5e1;
+  --color-fg: #0f172a;
+  --color-muted: #64748b;
+  --color-faint: #94a3b8;
+  --color-accent: #2563eb;
+  --color-accent2: #7c3aed;
+  --color-ok: #059669;
+  --color-warn: #d97706;
+  --color-bad: #dc2626;
   --font-sans: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
 }
@@ -39,7 +39,7 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  background: rgba(37, 99, 235, 0.18);
 }
 
 /* 细滚动条 */
@@ -51,13 +51,13 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #24324f;
+  background: #cbd5e1;
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #354872;
+  background: #94a3b8;
   background-clip: content-box;
 }
 
@@ -66,7 +66,7 @@ body {
     text-wrap: balance;
   }
   .glass {
-    background: linear-gradient(180deg, rgba(19, 29, 51, 0.96), rgba(13, 20, 36, 0.96));
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.96));
     backdrop-filter: blur(8px);
   }
   .scrollbar-none::-webkit-scrollbar {
@@ -104,11 +104,11 @@ body {
   0%,
   100% {
     opacity: 1;
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.45);
   }
   50% {
-    opacity: 0.75;
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0);
+    opacity: 0.8;
+    box-shadow: 0 0 0 5px rgba(5, 150, 105, 0);
   }
 }
 

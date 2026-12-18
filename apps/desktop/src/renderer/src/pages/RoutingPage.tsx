@@ -230,7 +230,7 @@ export function RoutingPage() {
               <span>监听：127.0.0.1:{port}（仅本机）</span>
               <span>启动：{status?.startedAt ? formatClock(status.startedAt) : '—'}</span>
             </div>
-            <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2 font-mono text-[10.5px] leading-relaxed text-muted">
+            <div className="rounded-lg border border-line bg-slate-50 px-3 py-2 font-mono text-[10.5px] leading-relaxed text-muted">
               <div># 快速验证</div>
               <div className="break-all text-fg/80">
                 curl {`http://127.0.0.1:${port}/v1/models`} -H "Authorization: Bearer {token.slice(0, 10)}…"
@@ -317,7 +317,7 @@ export function RoutingPage() {
               ) : (
                 <div className="overflow-hidden rounded-xl border border-line">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#0a1120] text-[11px] text-muted">
+                    <thead className="bg-slate-50 text-[11px] text-muted">
                       <tr>
                         <th className="w-10 px-3 py-2 font-medium">#</th>
                         <th className="px-3 py-2 font-medium">目标（供应商 / 模型）</th>
@@ -412,7 +412,7 @@ export function RoutingPage() {
                 const pct = quota && quota.limit && quota.limit > 0 ? Math.min(100, (quota.used / quota.limit) * 100) : null;
                 const healthy = !cooling && !t.credentialInvalid && !(quota?.exhausted ?? false);
                 return (
-                  <div key={t.key} className="rounded-xl border border-line bg-[#0a1120] px-3.5 py-3">
+                  <div key={t.key} className="rounded-xl border border-line bg-slate-50 px-3.5 py-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -520,7 +520,7 @@ export function RoutingPage() {
           </CardHeader>
           <CardContent className="space-y-1.5">
             {BUILTIN_VIRTUAL_MODELS.map((m) => (
-              <div key={m.id} className="flex items-start justify-between gap-3 rounded-lg border border-line/80 bg-[#0a1120] px-3 py-2">
+              <div key={m.id} className="flex items-start justify-between gap-3 rounded-lg border border-line/80 bg-slate-50 px-3 py-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <code className="font-mono text-xs font-semibold text-accent">{m.id}</code>
@@ -561,7 +561,7 @@ export function RoutingPage() {
               </div>
             ) : (
               aliases.map((a) => (
-                <div key={a.id} className="rounded-lg border border-line/80 bg-[#0a1120] px-3 py-2.5">
+                <div key={a.id} className="rounded-lg border border-line/80 bg-slate-50 px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -620,7 +620,7 @@ export function RoutingPage() {
           {logs.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted">暂无日志</p>
           ) : (
-            <div className="max-h-[240px] overflow-y-auto rounded-lg border border-line bg-[#070c16] p-2 font-mono text-[11px] leading-relaxed">
+            <div className="max-h-[240px] overflow-y-auto rounded-lg border border-line bg-slate-50 p-2 font-mono text-[11px] leading-relaxed">
               {[...logs].reverse().map((l, i) => (
                 <div key={`${l.at}-${i}`} className="flex gap-2 py-0.5">
                   <span className="shrink-0 text-faint">{formatClock(l.at)}</span>
@@ -700,7 +700,7 @@ function ModeCard({
           ? tint === 'ok'
             ? 'border-ok/50 bg-ok/8 shadow-[0_0_0_1px_rgba(52,211,153,0.2),0_10px_30px_-18px_rgba(52,211,153,0.6)]'
             : 'border-accent/50 bg-accent/8 shadow-[0_0_0_1px_rgba(56,189,248,0.2),0_10px_30px_-18px_rgba(56,189,248,0.6)]'
-          : 'border-line bg-[#0a1120] hover:border-line2 hover:bg-panel2/50',
+          : 'border-line bg-slate-50 hover:border-line2 hover:bg-panel2/50',
       )}
     >
       <div className="flex items-start justify-between gap-2">
@@ -728,7 +728,7 @@ function ModeCard({
         <span
           className={cn(
             'mt-1 flex h-4 w-4 items-center justify-center rounded-full border',
-            active ? (tint === 'ok' ? 'border-ok bg-ok text-[#052e1f]' : 'border-accent bg-accent text-[#04121f]') : 'border-line2',
+            active ? (tint === 'ok' ? 'border-ok bg-ok text-white' : 'border-accent bg-accent text-white') : 'border-line2',
           )}
         >
           {active ? <Check className="h-3 w-3" /> : null}
@@ -748,7 +748,7 @@ function ModeCard({
 
 function CopyRow({ label, value, onCopy }: { label: string; value: string; onCopy: () => void }) {
   return (
-    <div className="rounded-lg border border-line bg-[#0a1120] px-3 py-2">
+    <div className="rounded-lg border border-line bg-slate-50 px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10.5px] text-faint">{label}</span>
         <button type="button" onClick={onCopy} className="rounded p-0.5 text-faint transition hover:text-accent" title="复制">
@@ -949,7 +949,7 @@ function AliasDialog({
               targets.map((t, i) => {
                 const [pid, ...rest] = t.split(':');
                 return (
-                  <div key={t} className="flex items-center gap-2 rounded-lg border border-line bg-[#0a1120] px-2.5 py-1.5 text-xs">
+                  <div key={t} className="flex items-center gap-2 rounded-lg border border-line bg-slate-50 px-2.5 py-1.5 text-xs">
                     <span className="w-4 text-right font-mono text-[10px] text-faint">{i + 1}</span>
                     <span className="text-fg/85">{providerName(pid ?? '')}</span>
                     <span className="font-mono text-[11px] text-muted">{rest.join(':')}</span>
