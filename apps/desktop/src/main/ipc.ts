@@ -206,6 +206,9 @@ export function registerIpc(deps: IpcDeps): void {
 
   // ---------- 登录 / 领取 ----------
   handle(IPC.claimSession, async () => claim.sessionInfo());
+  handle(IPC.claimRestore, async (bounds?: Rect) => {
+    return claim.restoreLast(bounds ?? { x: 0, y: 0, width: 0, height: 0 });
+  });
   handle(IPC.claimStart, async (input: ClaimStartInput, bounds: Rect) => {
     if (!input || typeof input !== 'object') throw new Error('领取参数不正确');
     return claim.start(input, bounds ?? { x: 0, y: 0, width: 0, height: 0 });

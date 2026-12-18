@@ -74,11 +74,24 @@ export function useAppEvents(): void {
             toast.error('领取步骤失败', payload.step.message);
           }
           if (payload.captured) {
-            toast.success(
-              '已自动保存平台密钥',
-              `${payload.captured.platformSlug} · 尾号 ${payload.captured.keyLast4 ?? '????'}，可一键导入供应商并查询剩余额度`,
-            );
+            const captured = payload.captured;
+            if (captured.imported) {
+              toast.success(
+                '已自动保存密钥并导入供应商',
+                `${captured.platformSlug} · 尾号 ${captured.keyLast4 ?? '????'}${captured.providerName ? `，已同步到「${captured.providerName}」与本地网关` : '，已同步本地网关'}`,
+              );
+            } else {
+              toast.success(
+                '已自动保存平台密钥',
+                `${captured.platformSlug} · 尾号 ${captured.keyLast4 ?? '????'}，可在右侧一键导入供应商或查询剩余额度`,
+              );
+            }
             void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+            if (captured.imported) {
+              void qc.invalidateQueries({ queryKey: queryKeys.providers });
+              void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
+              void qc.invalidateQueries({ queryKey: queryKeys.clients });
+            }
           }
         }
       }),

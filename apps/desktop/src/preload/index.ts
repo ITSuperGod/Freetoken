@@ -71,6 +71,7 @@ const api: FreetokenAPI = {
   },
   claim: {
     session: () => invoke(IPC.claimSession),
+    restore: (bounds) => invoke(IPC.claimRestore, bounds),
     start: (input, bounds) => invoke(IPC.claimStart, input, bounds),
     setBounds: (rect) => invoke(IPC.claimSetBounds, rect),
     navigate: (action) => invoke(IPC.claimNavigate, action),

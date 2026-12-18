@@ -76,6 +76,16 @@ async function bootstrap(): Promise<void> {
       }
     }
   };
+
+  const gateway = new GatewayManager({
+    db,
+    settings,
+    providers,
+    usage,
+    onEvent: (payload) => broadcast('gateway:event', payload),
+    onUsageChanged: () => broadcast('usage:changed', { at: Date.now() }),
+  });
+
   const claim = new ClaimService({
     db,
     getWindow: () => mainWindow,
@@ -93,9 +103,40 @@ async function bootstrap(): Promise<void> {
         value: input.value,
         url: input.url,
       });
-      return record && record.hasKey
-        ? { platformSlug: record.platformSlug, keyLast4: record.keyLast4 }
-        : null;
+      if (!record || !record.hasKey) return null;
+      let imported = false;
+      let providerName: string | null = null;
+      let providerId: string | null = null;
+      const baseUrl = record.baseUrl ?? input.baseUrl ?? null;
+      if (baseUrl) {
+        try {
+          const result = passkeys.importToProvider(
+            {
+              platformSlug: record.platformSlug,
+              platformName: record.platformName || input.platformName || record.platformSlug,
+              offerId: record.offerId ?? input.offerId ?? null,
+              baseUrl,
+              protocol: record.protocol || input.protocol || 'openai',
+              models: input.models !== undefined ? input.models : record.models,
+              quota: input.quota,
+            },
+            providers,
+          );
+          gateway.applyConfig();
+          imported = true;
+          providerName = result.provider.name;
+          providerId = result.provider.id;
+        } catch (err) {
+          console.warn('[claim] auto import failed:', err instanceof Error ? err.message : err);
+        }
+      }
+      return {
+        platformSlug: record.platformSlug,
+        keyLast4: record.keyLast4,
+        imported,
+        providerName,
+        providerId,
+      };
     },
   });
 
@@ -109,15 +150,6 @@ async function bootstrap(): Promise<void> {
     bundledSnapshotPath,
     appVersion: app.getVersion(),
     onUpdate: (state) => broadcast('intel:update', { type: 'state', state }),
-  });
-
-  const gateway = new GatewayManager({
-    db,
-    settings,
-    providers,
-    usage,
-    onEvent: (payload) => broadcast('gateway:event', payload),
-    onUsageChanged: () => broadcast('usage:changed', { at: Date.now() }),
   });
 
   const clients = new ClientConfigService({
@@ -155,9 +187,21 @@ async function bootstrap(): Promise<void> {
     db.close();
   };
 
-  app.on('before-quit', () => {
-    cleanup?.();
-    cleanup = null;
+  let quitting = false;
+  app.on('before-quit', (event) => {
+    event.preventDefault();
+    if (quitting) return;
+    quitting = true;
+    const finish = (): void => {
+      try {
+        cleanup?.();
+      } finally {
+        cleanup = null;
+        app.exit(0);
+      }
+    };
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 2000));
+    Promise.race([claim.flushStorage().catch(() => undefined), timeout]).then(finish, finish);
   });
 }
 

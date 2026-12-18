@@ -212,7 +212,15 @@ export interface ClaimStateEvent {
   type: 'state';
   session: ClaimSessionInfo | null;
   step?: ClaimStepEvent;
-  captured?: { platformSlug: string; label: string; keyLast4: string | null };
+  captured?: {
+    platformSlug: string;
+    label: string;
+    keyLast4: string | null;
+    /** 捕获后是否已自动导入供应商并同步本地网关 */
+    imported?: boolean;
+    providerName?: string | null;
+    providerId?: string | null;
+  };
 }
 
 export interface ClaimStartInput {
@@ -407,6 +415,7 @@ export interface FreetokenAPI {
   };
   claim: {
     session(): Promise<ClaimSessionInfo | null>;
+    restore(bounds: Rect): Promise<ClaimSessionInfo | null>;
     start(input: ClaimStartInput, bounds: Rect): Promise<ClaimSessionInfo>;
     setBounds(rect: Rect): Promise<void>;
     navigate(action: 'back' | 'forward' | 'reload' | 'stop' | 'home'): Promise<void>;

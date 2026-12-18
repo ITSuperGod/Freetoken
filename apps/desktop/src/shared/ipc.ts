@@ -41,6 +41,7 @@ export const IPC = {
   clientsRemove: 'clients:remove',
 
   claimSession: 'claim:session',
+  claimRestore: 'claim:restore',
   claimStart: 'claim:start',
   claimSetBounds: 'claim:set-bounds',
   claimNavigate: 'claim:navigate',
