@@ -17,9 +17,10 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { AppSettings } from '@shared/api';
+import { RELEASES_PAGE_URL } from '@shared/release';
 import { api, queryKeys } from '@/lib/api';
-import { formatRelativeTime } from '@/lib/format';
-import { toast } from '@/stores/ui';
+import { formatDateTime, formatRelativeTime } from '@/lib/format';
+import { toast, useUiStore } from '@/stores/ui';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, Switch } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
@@ -34,12 +35,19 @@ export function SettingsPage() {
   const qc = useQueryClient();
   const { data: loaded, isLoading } = useQuery({ queryKey: queryKeys.settings, queryFn: () => api.settings.get() });
   const { data: info } = useQuery({ queryKey: queryKeys.appInfo, queryFn: () => api.app.info(), staleTime: 60_000 });
+  const { data: updateState } = useQuery({
+    queryKey: queryKeys.update,
+    queryFn: () => api.app.updateState(),
+    staleTime: Infinity,
+  });
   const { data: status } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 5000 });
   const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
+  const setUpdateDialogOpen = useUiStore((s) => s.setUpdateDialogOpen);
 
   const [form, setForm] = useState<AppSettings | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [restarting, setRestarting] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -101,7 +109,27 @@ export function SettingsPage() {
       gatewayPort: Number(form.gatewayPort),
       syncIntervalMinutes: Number(form.syncIntervalMinutes),
       autoStartGateway: form.autoStartGateway,
+      autoCheckUpdate: form.autoCheckUpdate,
     });
+  };
+
+  const checkUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const result = await api.app.checkUpdate(true);
+      qc.setQueryData(queryKeys.update, result);
+      if (result.error) {
+        toast.warn('检查更新失败', result.error);
+      } else if (result.hasUpdate && result.latest) {
+        setUpdateDialogOpen(true);
+      } else {
+        toast.success('已是最新版本', `当前版本 v${result.currentVersion}`);
+      }
+    } catch (err) {
+      toast.error('检查更新失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   const testBackend = async () => {
@@ -141,6 +169,7 @@ export function SettingsPage() {
           gatewayPort: Number(form.gatewayPort),
           syncIntervalMinutes: Number(form.syncIntervalMinutes),
           autoStartGateway: form.autoStartGateway,
+          autoCheckUpdate: form.autoCheckUpdate,
         });
         setForm(await api.settings.get());
         void qc.invalidateQueries({ queryKey: queryKeys.settings });
@@ -323,6 +352,95 @@ export function SettingsPage() {
           {status?.lastError ? (
             <div className="rounded-lg border border-bad/30 bg-bad/8 px-3 py-2 text-[11.5px] text-bad">网关错误：{status.lastError}</div>
           ) : null}
+        </CardContent>
+      </Card>
+
+      {/* 版本管理与更新 */}
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-accent" /> 版本管理与更新
+            </CardTitle>
+            <p className="mt-1 text-[11.5px] text-muted">
+              从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次，发现新版本会弹窗提示，下载后运行安装包即可覆盖升级。
+            </p>
+          </div>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.1.0'}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" loading={checkingUpdate} onClick={() => void checkUpdates()}>
+              <RefreshCw className="h-3.5 w-3.5" /> 检查更新
+            </Button>
+            <Button variant="ghost" onClick={() => void api.app.openExternal(RELEASES_PAGE_URL)}>
+              <ExternalLink className="h-3.5 w-3.5" /> 查看全部 Releases
+            </Button>
+            <span className="text-[11px] text-faint">
+              {updateState?.checkedAt ? `上次检查：${formatRelativeTime(updateState.checkedAt)}` : '尚未检查更新'}
+            </span>
+          </div>
+          {updateState?.error ? (
+            <div className="rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5 text-xs leading-relaxed text-warn">
+              检查更新失败：{updateState.error}。可稍后重试，或直接打开 Releases 页面手动下载。
+            </div>
+          ) : null}
+          {updateState?.hasUpdate && updateState.latest ? (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    发现新版本 <span className="font-mono text-blue-700">v{updateState.latest.version}</span>
+                    <Badge variant="accent">可更新</Badge>
+                  </div>
+                  <div className="mt-1 text-[11px] text-slate-500">
+                    发布于 {formatDateTime(updateState.latest.publishedAt)}
+                    {updateState.latest.recommendedAsset ? ` · ${updateState.latest.recommendedAsset.name}` : ''}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button variant="secondary" size="sm" onClick={() => setUpdateDialogOpen(true)}>
+                    查看更新说明
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      const url = updateState.latest?.downloadUrl;
+                      if (url) void api.app.openExternal(url);
+                    }}
+                  >
+                    <ExternalLink className="h-3 w-3" /> 立即下载
+                  </Button>
+                </div>
+              </div>
+              {updateState.latest.body.trim() ? (
+                <div className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-blue-200/70 bg-white/80 px-2.5 py-2 text-[11.5px] leading-relaxed text-slate-600">
+                  {updateState.latest.body.length > 1200 ? `${updateState.latest.body.slice(0, 1200)}…` : updateState.latest.body}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {updateState && !updateState.hasUpdate && !updateState.error ? (
+            <div className="rounded-lg border border-line bg-panel2/40 px-3 py-2.5 text-xs text-muted">
+              {updateState.latestVersion
+                ? `已是最新版本（GitHub 最新版本 v${updateState.latestVersion}，当前 v${updateState.currentVersion}）`
+                : 'GitHub 仓库尚未发布正式 Release；有新版本发布后会在这里提示。'}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel2/40 px-3 py-2.5">
+            <div>
+              <div className="text-xs font-medium text-fg">自动检查更新并在发现新版本时弹窗提示</div>
+              <div className="mt-0.5 text-[11px] text-muted">
+                关闭后仅保留手动「检查更新」；修改后请点击右上角「保存设置」生效
+              </div>
+            </div>
+            <Switch
+              checked={form.autoCheckUpdate}
+              onChange={(v) => patch({ autoCheckUpdate: v })}
+              label="自动检查更新"
+            />
+          </div>
         </CardContent>
       </Card>
 

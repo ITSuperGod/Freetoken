@@ -23,6 +23,7 @@ import { fetchModelIds, mergeModelIds } from './model-catalog';
 import type { PasskeyService } from './passkeys';
 import type { ProviderService } from './providers';
 import type { SettingsService } from './settings';
+import type { UpdateService } from './update-service';
 import type { UsageService } from './usage-service';
 
 export interface IpcDeps {
@@ -36,6 +37,7 @@ export interface IpcDeps {
   usage: UsageService;
   clients: ClientConfigService;
   claim: ClaimService;
+  updates: UpdateService;
 }
 
 function num(v: unknown, name: string): number {
@@ -45,13 +47,15 @@ function num(v: unknown, name: string): number {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { settings, intel, providers, passkeys, gateway, usage, clients, claim } = deps;
+  const { settings, intel, providers, passkeys, gateway, usage, clients, claim, updates } = deps;
 
   const handle = (channel: string, fn: (...args: any[]) => unknown | Promise<unknown>): void => {
     ipcMain.handle(channel, async (_event, ...args) => fn(...args));
   };
 
   handle(IPC.appInfo, async () => deps.appInfo);
+  handle(IPC.appUpdateState, async () => updates.getState());
+  handle(IPC.appCheckUpdate, async (force: unknown) => updates.check(force === true));
   handle(IPC.appOpenExternal, async (url: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('只能打开 http/https 链接');
     await shell.openExternal(url);
@@ -70,6 +74,7 @@ export function registerIpc(deps: IpcDeps): void {
       'gatewayPort',
       'syncIntervalMinutes',
       'autoStartGateway',
+      'autoCheckUpdate',
     ];
     const clean: Partial<AppSettings> = {};
     for (const key of allowed) {
@@ -88,6 +93,9 @@ export function registerIpc(deps: IpcDeps): void {
     }
     if (after.syncIntervalMinutes !== before.syncIntervalMinutes) {
       intel.reschedule();
+    }
+    if (after.autoCheckUpdate !== before.autoCheckUpdate) {
+      updates.reschedule();
     }
     return settings.get();
   });

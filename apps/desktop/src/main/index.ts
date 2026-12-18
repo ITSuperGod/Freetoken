@@ -12,6 +12,7 @@ import { PasskeyService } from './passkeys';
 import { ProviderService } from './providers';
 import { SecretStore } from './secrets';
 import { SettingsService } from './settings';
+import { UpdateService } from './update-service';
 import { UsageService } from './usage-service';
 
 app.setName('FreeToken');
@@ -166,6 +167,12 @@ async function bootstrap(): Promise<void> {
     onUpdate: (state) => broadcast('intel:update', { type: 'state', state }),
   });
 
+  const updates = new UpdateService({
+    settings,
+    currentVersion: app.getVersion(),
+    onUpdate: (result) => broadcast('app:update', { type: 'update', result }),
+  });
+
   const clients = new ClientConfigService({
     db,
     settings,
@@ -183,6 +190,7 @@ async function bootstrap(): Promise<void> {
     usage,
     clients,
     claim,
+    updates,
   });
 
   createWindow(claim);
@@ -193,8 +201,10 @@ async function bootstrap(): Promise<void> {
     gateway.addLog('info', '自动启动已关闭：可在「模型路由」页手动启动本地网关', 'main');
   }
   intel.startSchedule();
+  updates.start();
 
   cleanup = () => {
+    updates.dispose();
     intel.dispose();
     claim.dispose();
     gateway.shutdownNow();

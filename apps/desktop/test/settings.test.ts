@@ -25,6 +25,7 @@ describe('SettingsService', () => {
     expect(value.gatewayPort).toBe(18610);
     expect(value.syncIntervalMinutes).toBe(15);
     expect(value.autoStartGateway).toBe(true);
+    expect(value.autoCheckUpdate).toBe(true);
     expect(value.gatewayToken).toMatch(/^ft-local-[a-f0-9]{36}$/);
     expect(value).toEqual({ ...defaultSettings(), gatewayToken: value.gatewayToken });
 
@@ -41,6 +42,7 @@ describe('SettingsService', () => {
       syncIntervalMinutes: 0,
       gatewayToken: 'my-token',
       autoStartGateway: false,
+      autoCheckUpdate: false,
       // 旧版本遗留字段：即使传入也不应再保存
       baseUrl: 'https://intel.example.com',
       intelApiKey: 'secret',
@@ -50,6 +52,7 @@ describe('SettingsService', () => {
     expect(updated.syncIntervalMinutes).toBe(15);
     expect(updated.gatewayToken).toBe('ft-local-my-token');
     expect(updated.autoStartGateway).toBe(false);
+    expect(updated.autoCheckUpdate).toBe(false);
     expect('baseUrl' in updated).toBe(false);
     expect('intelApiKey' in updated).toBe(false);
 

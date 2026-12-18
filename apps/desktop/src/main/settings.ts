@@ -15,6 +15,7 @@ export function defaultSettings(): AppSettings {
     gatewayPort: 18610,
     syncIntervalMinutes: 15,
     autoStartGateway: true,
+    autoCheckUpdate: true,
   };
 }
 
@@ -43,6 +44,7 @@ export class SettingsService {
         ? Number(parsed.syncIntervalMinutes)
         : base.syncIntervalMinutes,
       autoStartGateway: parsed.autoStartGateway !== false,
+      autoCheckUpdate: parsed.autoCheckUpdate !== false,
     };
     // 兜底校验
     if (!Number.isFinite(merged.gatewayPort) || merged.gatewayPort < 1024 || merged.gatewayPort > 65535) merged.gatewayPort = 18610;
@@ -62,6 +64,7 @@ export class SettingsService {
       gatewayPort: patch.gatewayPort ?? current.gatewayPort,
       syncIntervalMinutes: patch.syncIntervalMinutes ?? current.syncIntervalMinutes,
       autoStartGateway: patch.autoStartGateway ?? current.autoStartGateway,
+      autoCheckUpdate: patch.autoCheckUpdate ?? current.autoCheckUpdate,
     };
     next.mode = next.mode === 'free' ? 'free' : 'normal';
     next.gatewayPort = Number.isFinite(Number(next.gatewayPort)) ? Math.min(65535, Math.max(1024, Math.round(Number(next.gatewayPort)))) : 18610;
@@ -69,6 +72,7 @@ export class SettingsService {
     next.gatewayToken = (next.gatewayToken || '').trim() || generateGatewayToken();
     if (!next.gatewayToken.startsWith('ft-local-')) next.gatewayToken = `ft-local-${next.gatewayToken}`;
     next.autoStartGateway = next.autoStartGateway !== false;
+    next.autoCheckUpdate = next.autoCheckUpdate !== false;
     this.cache = next;
     this.db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [SETTINGS_KEY, JSON.stringify(next)]);
     return { ...next };

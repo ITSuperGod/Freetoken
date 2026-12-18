@@ -22,6 +22,8 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 const api: FreetokenAPI = {
   app: {
     info: () => invoke(IPC.appInfo),
+    updateState: () => invoke(IPC.appUpdateState),
+    checkUpdate: (force) => invoke(IPC.appCheckUpdate, force === true),
     openExternal: (url) => invoke(IPC.appOpenExternal, url),
     showItemInFolder: (path) => invoke(IPC.appShowItem, path),
   },

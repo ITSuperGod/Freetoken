@@ -38,6 +38,8 @@ interface UiState {
   setAnalyzeSubmission: (id: number | null) => void;
   sideCollapsed: boolean;
   toggleSide: () => void;
+  updateDialogOpen: boolean;
+  setUpdateDialogOpen: (open: boolean) => void;
   toasts: ToastItem[];
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: number) => void;
@@ -73,6 +75,8 @@ export const useUiStore = create<UiState>((set) => ({
   setAnalyzeSubmission: (id) => set((s) => ({ ...s, analyzeSubmissionId: id })),
   sideCollapsed: false,
   toggleSide: () => set((s) => ({ sideCollapsed: !s.sideCollapsed })),
+  updateDialogOpen: false,
+  setUpdateDialogOpen: (open) => set({ updateDialogOpen: open }),
   toasts: [],
   pushToast: (toast) => {
     const id = toastSeq++;

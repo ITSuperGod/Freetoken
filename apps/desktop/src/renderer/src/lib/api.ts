@@ -30,4 +30,5 @@ export const queryKeys = {
   claimLogs: ['claim', 'logs'] as const,
   passkeys: ['passkeys'] as const,
   appInfo: ['app', 'info'] as const,
+  update: ['app', 'update'] as const,
 };

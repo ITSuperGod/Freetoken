@@ -49,12 +49,19 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
 export function Sidebar() {
   const page = useUiStore((s) => s.page);
   const setPage = useUiStore((s) => s.setPage);
+  const setUpdateDialogOpen = useUiStore((s) => s.setUpdateDialogOpen);
   const { data: status } = useQuery({
     queryKey: queryKeys.gatewayStatus,
     queryFn: () => api.gateway.status(),
     refetchInterval: 5000,
   });
   const { data: info } = useQuery({ queryKey: queryKeys.appInfo, queryFn: () => api.app.info(), staleTime: 60_000 });
+  const { data: updateState } = useQuery({
+    queryKey: queryKeys.update,
+    queryFn: () => api.app.updateState(),
+    staleTime: Infinity,
+  });
+  const hasUpdate = updateState?.hasUpdate === true && !!updateState.latest;
 
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-line bg-white">
@@ -128,7 +135,18 @@ export function Sidebar() {
             {status?.mode === 'free' ? '免费' : '普通'}
           </span>
         </button>
-        <div className="mt-2 px-1 text-[10px] text-slate-400">v{info?.version ?? '0.1.0'} · 本地数据</div>
+        {hasUpdate ? (
+          <button
+            type="button"
+            onClick={() => setUpdateDialogOpen(true)}
+            className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[10.5px] font-medium text-blue-700 transition hover:bg-blue-100"
+            title="发现新版本，点击查看更新说明"
+          >
+            <span className="truncate">发现新版本 v{updateState.latest?.version}</span>
+            <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">更新</span>
+          </button>
+        ) : null}
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.1.0'} · 本地数据</div>
       </div>
     </aside>
   );

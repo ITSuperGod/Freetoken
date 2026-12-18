@@ -1,7 +1,7 @@
 {
   "name": "freetoken",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "FreeToken — 免费大模型额度情报 + CC Switch 配置管理 + 本地网关桌面端",
   "packageManager": "pnpm@12.11.2",
   "scripts": {

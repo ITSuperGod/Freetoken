@@ -4,6 +4,7 @@ import type {
   ClaimStateEvent,
   GatewayEventPayload,
   IntelUpdatePayload,
+  UpdateCheckResult,
 } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
 import { toast, useUiStore } from '@/stores/ui';
@@ -108,6 +109,19 @@ export function useAppEvents(): void {
         const url = typeof payload?.url === 'string' ? payload.url : '';
         if (/^https?:\/\//i.test(url)) {
           useUiStore.getState().openUrlInClaim(url);
+        }
+      }),
+    );
+
+    offs.push(
+      api.events.on('app:update', (raw) => {
+        const payload = raw as { type?: unknown; result?: UpdateCheckResult } | null;
+        const result =
+          payload && typeof payload === 'object' && payload.type === 'update' && payload.result
+            ? payload.result
+            : (raw as UpdateCheckResult);
+        if (result && typeof result === 'object' && typeof result.currentVersion === 'string') {
+          qc.setQueryData(queryKeys.update, result);
         }
       }),
     );

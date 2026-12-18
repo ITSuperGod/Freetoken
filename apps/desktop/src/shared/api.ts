@@ -33,6 +33,40 @@ export interface AppSettings {
   gatewayPort: number;
   syncIntervalMinutes: number;
   autoStartGateway: boolean;
+  /** 启动时及定时从 GitHub Releases 检查新版本并弹窗提示 */
+  autoCheckUpdate: boolean;
+}
+
+export interface UpdateAsset {
+  name: string;
+  size: number;
+  downloadUrl: string;
+}
+
+export interface UpdateReleaseInfo {
+  tagName: string;
+  version: string;
+  name: string;
+  body: string;
+  htmlUrl: string;
+  publishedAt: string | null;
+  prerelease: boolean;
+  assets: UpdateAsset[];
+  recommendedAsset: UpdateAsset | null;
+  /** 优先使用匹配当前平台的安装包下载地址，没有时回退到 Release 页面 */
+  downloadUrl: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  latest: UpdateReleaseInfo | null;
+  recentReleases: UpdateReleaseInfo[];
+  checkedAt: number;
+  cached: boolean;
+  error: string | null;
+  releasesUrl: string;
 }
 
 export interface IntelState {
@@ -394,6 +428,8 @@ export type IntelUpdatePayload = { type: 'state'; state: IntelState };
 export interface FreetokenAPI {
   app: {
     info(): Promise<AppInfo>;
+    updateState(): Promise<UpdateCheckResult | null>;
+    checkUpdate(force?: boolean): Promise<UpdateCheckResult>;
     openExternal(url: string): Promise<void>;
     showItemInFolder(path: string): Promise<void>;
   };
@@ -477,7 +513,7 @@ export interface FreetokenAPI {
   };
   events: {
     on(
-      channel: 'gateway:event' | 'intel:update' | 'claim:event' | 'usage:changed' | 'app:open-url',
+      channel: 'gateway:event' | 'intel:update' | 'claim:event' | 'usage:changed' | 'app:open-url' | 'app:update',
       cb: (payload: unknown) => void,
     ): () => void;
   };

@@ -33,6 +33,7 @@ pnpm --filter @freetoken/desktop package:win
 - **客户端配置**：一键为 OpenCode / Claude Code / Codex CLI 写入本地网关配置（自动备份、差异预览、可一键移除）。
 - **本地网关**：`127.0.0.1:18610`，虚拟模型 ID（`ft-auto` / `ft-free` / `ft-normal` / `ft-fast` / `ft-smart` / `ft-reasoning` / `ft-x-*`），OpenAI Chat、Anthropic Messages、Responses 入站兼容；普通模式按供应商顺序，免费模式只在免费模型间自动切换，全部不可用时返回 429，绝不静默回退付费。
 - **用量统计**：tokens / 费用 / 请求次数折线图与柱状图、按供应商与模型聚合、最近请求记录。
+- **版本管理与更新提示**：从 GitHub Releases 自动检查新版本，发现新版本时弹窗提示，提供安装包 / Release 页面下载入口；可在设置中关闭自动检查或手动检查。
 - **PHP 情报后端**：零依赖纯 PHP 程序，数据全部保存在 `data/*.json` 文件里，不需要 Composer / MySQL / Redis / Supervisor / Node；只需一个 `DEEPSEEK_API_KEY`（DeepSeek Search / Fetch / JSON Output），宝塔上只需 PHP + Nginx + 一条每 10 分钟计划任务。
 
 ## 数据与安全

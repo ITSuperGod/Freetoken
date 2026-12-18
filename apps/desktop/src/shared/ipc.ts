@@ -1,5 +1,7 @@
 export const IPC = {
   appInfo: 'app:info',
+  appUpdateState: 'app:update-state',
+  appCheckUpdate: 'app:check-update',
   appOpenExternal: 'app:open-external',
   appShowItem: 'app:show-item',
 
@@ -64,5 +66,5 @@ export const IPC = {
   passkeysRemove: 'passkeys:remove',
 } as const;
 
-export const EVENT_CHANNELS = ['gateway:event', 'intel:update', 'claim:event', 'usage:changed', 'app:open-url'] as const;
+export const EVENT_CHANNELS = ['gateway:event', 'intel:update', 'claim:event', 'usage:changed', 'app:open-url', 'app:update'] as const;
 export type EventChannel = (typeof EVENT_CHANNELS)[number];
