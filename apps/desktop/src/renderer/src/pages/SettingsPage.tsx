@@ -17,6 +17,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { AppSettings } from '@shared/api';
+import { INTEL_BASE_URL } from '@shared/config';
 import { api, queryKeys } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/format';
 import { toast } from '@/stores/ui';
@@ -79,9 +80,6 @@ export function SettingsPage() {
   const patch = (p: Partial<AppSettings>) => setForm((f) => (f ? { ...f, ...p } : f));
 
   const validate = (): string | null => {
-    if (form.baseUrl.trim() !== '' && !/^https?:\/\/.+/i.test(form.baseUrl.trim())) {
-      return '情报后端地址需要以 http:// 或 https:// 开头（留空表示离线使用内置情报）';
-    }
     const port = Number(form.gatewayPort);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) return '本地网关端口需为 1024–65535 之间的整数';
     const min = Number(form.syncIntervalMinutes);
@@ -99,8 +97,6 @@ export function SettingsPage() {
       return;
     }
     save.mutate({
-      baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
-      intelApiKey: form.intelApiKey.trim(),
       gatewayToken: form.gatewayToken.trim(),
       mode: form.mode,
       gatewayPort: Number(form.gatewayPort),
@@ -113,16 +109,7 @@ export function SettingsPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      // 保存后再同步，测试的是当前表单里的地址与 Key
-      const err = validate();
-      if (err) {
-        setTestResult({ ok: false, message: err });
-        return;
-      }
-      await api.settings.update({
-        baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
-        intelApiKey: form.intelApiKey.trim(),
-      });
+      // 情报后端地址已内置，这里直接触发一次强制同步来测试连通性
       const state = await api.intel.syncNow(true);
       qc.setQueryData(queryKeys.intel, state);
       if (state.error) {
@@ -151,8 +138,6 @@ export function SettingsPage() {
           return;
         }
         await api.settings.update({
-          baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
-          intelApiKey: form.intelApiKey.trim(),
           gatewayToken: form.gatewayToken.trim(),
           gatewayPort: Number(form.gatewayPort),
           syncIntervalMinutes: Number(form.syncIntervalMinutes),
@@ -186,7 +171,7 @@ export function SettingsPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-fg">设置</h1>
           <p className="mt-1 text-xs text-muted">
-            FreeToken 桌面端只需要一个可选的情报后端地址（自建的 PHP 服务）即可获得自动更新的免费额度情报；本地路由、供应商与客户端配置完全离线可用。
+            FreeToken 桌面端会自动从官方情报服务同步免费额度情报；本地路由、供应商与客户端配置完全离线可用。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -197,15 +182,15 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {/* 情报后端 */}
+      {/* 情报服务 */}
       <Card>
         <CardHeader>
           <div>
             <CardTitle className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-accent" /> 情报后端
+              <Globe className="h-4 w-4 text-accent" /> 情报服务
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              后端是纯 PHP + JSON 文件存储的服务（无需数据库），只需要配置一个 DeepSeek API Key 就能自动联网搜索、分析活动链接并生成情报快照。部署步骤见项目 <code className="font-mono text-faint">docs/baota-deploy.md</code>。
+              免费额度情报由 FreeToken 官方后端自动收集与更新，桌面端自动同步，无需手动配置。
             </p>
           </div>
           <Badge variant={intelState?.source === 'remote' ? 'ok' : intelState?.error ? 'warn' : 'muted'}>
@@ -213,29 +198,14 @@ export function SettingsPage() {
           </Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-            <Field label="后端地址 (Base URL)" hint="例如 https://freetoken.yourdomain.com 或 http://localhost:8000">
-              <Input
-                value={form.baseUrl}
-                onChange={(e) => patch({ baseUrl: e.target.value })}
-                placeholder="https://freetoken.example.com"
-                className="font-mono text-xs"
-              />
-            </Field>
-            <Field label="后端写入密钥 (X-Api-Key)" hint="对应服务端 .env 的 INTEL_API_KEY；仅提交链接分析/上报时需要">
-              <Input
-                type="password"
-                value={form.intelApiKey}
-                onChange={(e) => patch({ intelApiKey: e.target.value })}
-                placeholder="留空表示服务端未开启写鉴权"
-                className="font-mono text-xs"
-                autoComplete="off"
-              />
-            </Field>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs">
+            <span className="text-faint">情报服务地址</span>
+            <code className="font-mono text-fg/85">{INTEL_BASE_URL}</code>
+            <span className="text-faint">（客户端内置，不支持修改）</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" loading={testing} onClick={() => void testBackend()}>
-              <Wifi className="h-3.5 w-3.5" /> 保存并测试连接
+              <Wifi className="h-3.5 w-3.5" /> 测试连接
             </Button>
             <Button
               variant="ghost"
@@ -278,7 +248,7 @@ export function SettingsPage() {
               />
             </Field>
             <div className="rounded-lg border border-line bg-panel2/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
-              离线提示：未配置后端或后端不可达时，桌面端会使用内置的初始情报快照与本地缓存；你提交的链接分析与领取结果会上报队列，待恢复连接后自动补报。
+              离线提示：后端不可达时，桌面端会使用内置的初始情报快照与本地缓存；你提交的链接分析与领取结果会进入上报队列，待恢复连接后自动补报。
             </div>
           </div>
         </CardContent>

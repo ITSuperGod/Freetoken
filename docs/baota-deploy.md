@@ -48,7 +48,7 @@ return [
     'deepseek_base_url' => 'https://api.deepseek.com',
     'deepseek_model' => 'deepseek-flash',
 
-    // 桌面端「设置 → 后端」填写的同一个写接口 Key；线上强烈建议设置
+    // 后端写接口 Key（可选；桌面端不提供用户配置，若启用需同步改 apps/desktop/src/shared/config.ts 里的内置值）
     'intel_api_key' => '自己生成一串足够长的随机字符串',
 
     // 管理后台 /admin 登录密码，务必修改
@@ -147,9 +147,9 @@ cd /www/wwwroot/freetoken-backend
 ```
 
 - 打开 `https://你的域名/api/v1/intel/snapshot` 应看到 JSON（含 27 个平台）。
-- 在桌面端「设置 → 后端」填写 Base URL 与 `INTEL_API_KEY`，保存并测试。
+- 桌面端情报后端地址已内置为 `http://token.itbaike.cn`（见 `apps/desktop/src/shared/config.ts`），启动后会自动同步；可在「设置 → 情报服务」点「测试连接」验证。
 - 在桌面端提交一条活动链接：后端同步返回抽取结果，审核通过后桌面端下次同步即可看到新活动。
-- 若配置了 `INTEL_API_KEY`，写接口（analyze / reports）必须携带 `X-Api-Key` 或 `Authorization: Bearer <key>`，否则返回 401。
+- 若配置了 `INTEL_API_KEY`，写接口（analyze / reports）必须携带 `X-Api-Key` 或 `Authorization: Bearer <key>`，否则返回 401；桌面端内置值需与服务端一致。
 
 ## 9. 本地运行 / 调试
 
@@ -189,7 +189,7 @@ php backend/tests/run.php
 - **接口返回 500 / “数据目录不可写”**：确认 `backend/data/` 对 `www` 用户可写：`chown -R www:www backend/data`。
 - **链接分析 504 Gateway Timeout**：Nginx 加上 `fastcgi_read_timeout 300s;`，并确认 PHP 的 `max_execution_time` / `request_terminate_timeout` 足够大。桌面端已把该请求超时设为 300 秒。
 - **提示 `DEEPSEEK_API_KEY 未配置`**：检查 `config.php` 的 `deepseek_api_key`，或服务器环境变量是否正确传递；纯 PHP 无需清缓存。
-- **写接口 401**：桌面端「设置 → 后端」里的 API Key 要与 `config.php` 的 `intel_api_key` 完全一致。
+- **写接口 401**：服务端启用了 `INTEL_API_KEY`，但桌面端内置 Key（`apps/desktop/src/shared/config.ts` 的 `INTEL_API_KEY`）不一致；或者你的站点在加写鉴权后建议对桌面端用户使用同一个内置值。
 - **管理后台登录后又跳回登录页**：确认 PHP session 目录（宝塔 PHP 配置的 `session.save_path`）可写，浏览器允许该站点 Cookie。
 - **计划任务没执行搜索**：搜索默认 12 小时一次、来源默认 12 小时一次，未到期会跳过；看 `data/cron.log` 或后台「运行状态」的最近时间，也可以在后台点「立即运行一次采集」。
 - **DeepSeek 费用**：Search / Fetch 每 1000 次成功请求 5 元，失败/空结果不计费；抽取使用 `deepseek-flash` 的 JSON Output，空闲时段价格减半。默认每 12 小时搜索 6 个搜索词、每次最多新增 20 条分析，日成本一般在分/毛级别。

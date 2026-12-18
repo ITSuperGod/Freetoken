@@ -10,8 +10,6 @@ export function generateGatewayToken(): string {
 
 export function defaultSettings(): AppSettings {
   return {
-    baseUrl: 'http://localhost:8000',
-    intelApiKey: '',
     gatewayToken: generateGatewayToken(),
     mode: 'normal',
     gatewayPort: 18610,
@@ -36,31 +34,40 @@ export class SettingsService {
         parsed = {};
       }
     }
-    const merged: AppSettings = { ...defaultSettings(), ...parsed };
+    const base = defaultSettings();
+    const merged: AppSettings = {
+      gatewayToken: typeof parsed.gatewayToken === 'string' ? parsed.gatewayToken : base.gatewayToken,
+      mode: parsed.mode === 'free' || parsed.mode === 'normal' ? parsed.mode : base.mode,
+      gatewayPort: Number.isFinite(Number(parsed.gatewayPort)) ? Number(parsed.gatewayPort) : base.gatewayPort,
+      syncIntervalMinutes: Number.isFinite(Number(parsed.syncIntervalMinutes))
+        ? Number(parsed.syncIntervalMinutes)
+        : base.syncIntervalMinutes,
+      autoStartGateway: parsed.autoStartGateway !== false,
+    };
     // 兜底校验
-    if (merged.mode !== 'free' && merged.mode !== 'normal') merged.mode = 'normal';
     if (!Number.isFinite(merged.gatewayPort) || merged.gatewayPort < 1024 || merged.gatewayPort > 65535) merged.gatewayPort = 18610;
-    if (!merged.gatewayToken || !merged.gatewayToken.startsWith('ft-local-')) merged.gatewayToken = generateGatewayToken();
+    if (!merged.gatewayToken || !merged.gatewayToken.startsWith('ft-local-')) merged.gatewayToken = base.gatewayToken;
     if (!Number.isFinite(merged.syncIntervalMinutes) || merged.syncIntervalMinutes < 1) merged.syncIntervalMinutes = 15;
-    if (typeof merged.baseUrl !== 'string') merged.baseUrl = 'http://localhost:8000';
     this.cache = merged;
-    // 首次启动立即落盘，保证本地网关 Token 在重启后保持稳定
+    // 首次启动立即落盘，保证本地网关 Token 在重启后保持稳定（同时清理旧版本遗留的后端配置项）
     this.db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [SETTINGS_KEY, JSON.stringify(merged)]);
     return { ...merged };
   }
 
   update(patch: Partial<AppSettings>): AppSettings {
     const current = this.get();
-    const next: AppSettings = { ...current, ...patch };
-    if (typeof next.baseUrl === 'string') {
-      next.baseUrl = next.baseUrl.trim().replace(/\/+$/, '') || 'http://localhost:8000';
-    }
+    const next: AppSettings = {
+      gatewayToken: patch.gatewayToken ?? current.gatewayToken,
+      mode: patch.mode ?? current.mode,
+      gatewayPort: patch.gatewayPort ?? current.gatewayPort,
+      syncIntervalMinutes: patch.syncIntervalMinutes ?? current.syncIntervalMinutes,
+      autoStartGateway: patch.autoStartGateway ?? current.autoStartGateway,
+    };
     next.mode = next.mode === 'free' ? 'free' : 'normal';
     next.gatewayPort = Number.isFinite(Number(next.gatewayPort)) ? Math.min(65535, Math.max(1024, Math.round(Number(next.gatewayPort)))) : 18610;
     next.syncIntervalMinutes = Math.min(1440, Math.max(1, Math.round(Number(next.syncIntervalMinutes) || 15)));
     next.gatewayToken = (next.gatewayToken || '').trim() || generateGatewayToken();
     if (!next.gatewayToken.startsWith('ft-local-')) next.gatewayToken = `ft-local-${next.gatewayToken}`;
-    next.intelApiKey = (next.intelApiKey ?? '').trim();
     next.autoStartGateway = next.autoStartGateway !== false;
     this.cache = next;
     this.db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [SETTINGS_KEY, JSON.stringify(next)]);

@@ -58,8 +58,6 @@ export function registerIpc(deps: IpcDeps): void {
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
     const before = settings.get();
     const allowed: Array<keyof AppSettings> = [
-      'baseUrl',
-      'intelApiKey',
       'gatewayToken',
       'mode',
       'gatewayPort',
@@ -80,9 +78,6 @@ export function registerIpc(deps: IpcDeps): void {
       if (after.autoStartGateway) void gateway.restart();
     } else if (after.mode !== before.mode) {
       gateway.setMode(after.mode);
-    }
-    if (after.baseUrl !== before.baseUrl || after.intelApiKey !== before.intelApiKey) {
-      void intel.syncNow(true);
     }
     if (after.syncIntervalMinutes !== before.syncIntervalMinutes) {
       intel.reschedule();

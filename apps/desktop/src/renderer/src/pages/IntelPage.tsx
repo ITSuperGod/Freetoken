@@ -166,7 +166,7 @@ export function IntelPage() {
           <div>
             <span className="font-medium">未连接到情报后端，当前使用本地缓存/内置数据。</span>
             <span className="ml-1 text-warn/80">{state.error}</span>
-            <span className="ml-1 text-faint">（可在「设置」中配置后端地址；本地网关与已有情报仍可正常使用）</span>
+            <span className="ml-1 text-faint">（本地网关与已有情报仍可正常使用）</span>
           </div>
         </div>
       ) : null}

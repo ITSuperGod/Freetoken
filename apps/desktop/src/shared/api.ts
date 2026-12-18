@@ -27,10 +27,6 @@ export interface AppInfo {
 }
 
 export interface AppSettings {
-  /** 情报后端地址，如 https://freetoken.example.com 或 http://localhost:8000 */
-  baseUrl: string;
-  /** 后端写接口 X-Api-Key（服务端 INTEL_API_KEY），留空表示服务端未开启鉴权 */
-  intelApiKey: string;
   /** 本地网关 Token（ft-local-xxx），给 OpenCode/Claude Code/Codex 使用 */
   gatewayToken: string;
   mode: RoutingMode;

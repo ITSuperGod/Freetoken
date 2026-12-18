@@ -41,7 +41,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 > 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `FreeToken-Setup-<version>-x64.exe`。尚未配置应用图标（使用 Electron 默认图标），也未配置代码签名。
 
-后端（可选）：把 `backend/` 按 `docs/baota-deploy.md` 部署到宝塔服务器，只需要在 `config.php` 填一个 `DEEPSEEK_API_KEY`（不需要数据库 / Composer）。桌面端在「设置」里填写后端地址（和可选的 `INTEL_API_KEY`）即可；不配置后端时情报、路由、客户端配置完全离线可用。
+情报服务地址（`http://token.itbaike.cn`）由客户端内置写死（`apps/desktop/src/shared/config.ts`），不需要用户配置；后端不可达时情报、路由、客户端配置仍可离线使用。
 
 ## 页面与功能
 
@@ -114,7 +114,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 ### 设置
 
-- 情报后端：Base URL、`X-Api-Key`、保存并测试、立即同步、同步间隔。
+- 情报服务：内置地址展示、测试连接、立即同步、同步间隔。
 - 本地网关：监听端口（1024–65535）、Token 显示/复制/重新生成、开机自动启动、保存并重启网关。
 - 数据目录与客户端配置路径、快速开始指引、安全说明。
 

@@ -7,7 +7,8 @@ import {
   type IntelEvent,
   type IntelSnapshot,
 } from '@freetoken/core';
-import type { AnalyzeInput, AppSettings, ClaimReportInput, IntelReportResult, IntelState } from '@shared/api';
+import type { AnalyzeInput, ClaimReportInput, IntelReportResult, IntelState } from '@shared/api';
+import { INTEL_API_KEY, INTEL_BASE_URL } from '@shared/config';
 import type { AppDatabase } from './db';
 import type { SettingsService } from './settings';
 
@@ -17,6 +18,9 @@ interface IntelOptions {
   bundledSnapshotPath: string;
   appVersion: string;
   onUpdate: (state: IntelState) => void;
+  /** 仅供测试覆盖；生产环境固定使用 @shared/config 里的内置地址与 Key */
+  baseUrl?: string;
+  apiKey?: string;
 }
 
 interface PendingReport {
@@ -161,8 +165,12 @@ export class IntelService {
     this.stopSchedule();
   }
 
-  private baseUrl(settings: AppSettings): string {
-    return (settings.baseUrl || '').trim().replace(/\/+$/, '');
+  private get baseUrl(): string {
+    return (this.opts.baseUrl ?? INTEL_BASE_URL).trim().replace(/\/+$/, '');
+  }
+
+  private get apiKey(): string {
+    return (this.opts.apiKey ?? INTEL_API_KEY).trim();
   }
 
   private async request(
@@ -170,12 +178,11 @@ export class IntelService {
     init: RequestInit & { timeoutMs?: number } = {},
     options: { auth?: boolean; signal?: AbortSignal } = {},
   ): Promise<Response> {
-    const settings = this.settings.get();
-    const base = this.baseUrl(settings);
-    if (!base) throw new HttpError(0, '尚未配置情报后端地址，请到「设置」填写后端 URL');
+    const base = this.baseUrl;
     const headers: Record<string, string> = { accept: 'application/json', ...(init.headers as Record<string, string> | undefined) };
     if (init.body) headers['content-type'] = headers['content-type'] ?? 'application/json';
-    if (options.auth !== false && settings.intelApiKey) headers['x-api-key'] = settings.intelApiKey;
+    const key = this.apiKey;
+    if (options.auth !== false && key) headers['x-api-key'] = key;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new Error('timeout')), init.timeoutMs ?? 30_000);
@@ -227,12 +234,7 @@ export class IntelService {
     this.lastAttemptAt = Date.now();
     this.error = null;
     this.emit();
-    const settings = this.settings.get();
     try {
-      if (!this.baseUrl(settings)) {
-        throw new HttpError(0, '尚未配置情报后端地址，请到「设置」填写后端 URL');
-      }
-
       // 1) 快照条件请求
       const query = !force && this.snapshot ? `?version=${encodeURIComponent(this.snapshot.version)}` : '';
       const snapRes = await this.request(`/api/v1/intel/snapshot${query}`, { method: 'GET', timeoutMs: 20_000 }, { auth: false });

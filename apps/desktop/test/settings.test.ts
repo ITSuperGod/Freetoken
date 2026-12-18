@@ -33,41 +33,54 @@ describe('SettingsService', () => {
     expect(again.gatewayToken).toBe(value.gatewayToken);
   });
 
-  it('sanitizes updates (port clamp, mode, token prefix, baseUrl)', () => {
+  it('sanitizes updates (port clamp, mode, token prefix) and ignores removed intel config', () => {
     const settings = new SettingsService(ctx.db);
     const updated = settings.update({
-      baseUrl: ' https://intel.example.com/// ',
       mode: 'free',
       gatewayPort: 99999,
       syncIntervalMinutes: 0,
       gatewayToken: 'my-token',
-      intelApiKey: '  secret  ',
       autoStartGateway: false,
-    });
-    expect(updated.baseUrl).toBe('https://intel.example.com');
+      // 旧版本遗留字段：即使传入也不应再保存
+      baseUrl: 'https://intel.example.com',
+      intelApiKey: 'secret',
+    } as never);
     expect(updated.mode).toBe('free');
     expect(updated.gatewayPort).toBe(65535);
     expect(updated.syncIntervalMinutes).toBe(15);
     expect(updated.gatewayToken).toBe('ft-local-my-token');
-    expect(updated.intelApiKey).toBe('secret');
     expect(updated.autoStartGateway).toBe(false);
+    expect('baseUrl' in updated).toBe(false);
+    expect('intelApiKey' in updated).toBe(false);
 
-    const low = settings.update({ gatewayPort: 80, mode: 'bogus' as never, baseUrl: '' });
+    const low = settings.update({ gatewayPort: 80, mode: 'bogus' as never });
     expect(low.gatewayPort).toBe(1024);
     expect(low.mode).toBe('normal');
-    expect(low.baseUrl).toBe('http://localhost:8000');
   });
 
-  it('repairs invalid persisted values', () => {
+  it('repairs invalid persisted values and drops legacy intel fields', () => {
     ctx.db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [
       'app',
-      JSON.stringify({ mode: 'weird', gatewayPort: 1, syncIntervalMinutes: -5, gatewayToken: 'bad' }),
+      JSON.stringify({
+        mode: 'weird',
+        gatewayPort: 1,
+        syncIntervalMinutes: -5,
+        gatewayToken: 'bad',
+        baseUrl: 'http://old-backend',
+        intelApiKey: 'old-key',
+      }),
     ]);
     const value = new SettingsService(ctx.db).get();
     expect(value.mode).toBe('normal');
     expect(value.gatewayPort).toBe(18610);
     expect(value.syncIntervalMinutes).toBe(15);
     expect(value.gatewayToken).toMatch(/^ft-local-/);
+    expect('baseUrl' in value).toBe(false);
+    expect('intelApiKey' in value).toBe(false);
+    // 清理结果已落盘
+    const persisted = JSON.parse(new SettingsService(ctx.db).getRaw('app') ?? '{}');
+    expect(persisted.baseUrl).toBeUndefined();
+    expect(persisted.intelApiKey).toBeUndefined();
   });
 
   it('raw key/value helpers round-trip without touching app settings', () => {

@@ -15,6 +15,9 @@ function makeService(ctx: TestDb, settings: SettingsService, updates: IntelState
     settings,
     bundledSnapshotPath: BUNDLED,
     appVersion: '0.1.0-test',
+    // 生产环境使用 @shared/config 内置地址；测试通过构造参数覆盖
+    baseUrl: 'https://intel.test',
+    apiKey: 'intel-key',
     onUpdate: (state) => updates.push(state),
   });
 }
@@ -50,7 +53,6 @@ describe('IntelService', () => {
   beforeEach(async () => {
     ctx = await openTestDb();
     settings = new SettingsService(ctx.db);
-    settings.update({ baseUrl: 'https://intel.test/', intelApiKey: 'intel-key' });
   });
 
   afterEach(() => {
