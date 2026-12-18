@@ -135,7 +135,7 @@ describe('IntelService', () => {
     const intel = makeService(ctx, settings);
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('ECONNREFUSED'))));
     const state = await intel.syncNow(true);
-    expect(state.error).toMatch(/无法连接情报后端/);
+    expect(state.error).toMatch(/无法连接情报服务/);
     expect(state.snapshot).not.toBeNull();
     expect(state.source).toBe('bundled');
     expect(state.lastSyncAt).toBeNull();

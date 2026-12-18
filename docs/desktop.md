@@ -41,7 +41,7 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 > 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `FreeToken-Setup-<version>-x64.exe`。尚未配置应用图标（使用 Electron 默认图标），也未配置代码签名。
 
-情报服务地址（`http://token.itbaike.cn`）由客户端内置写死（`apps/desktop/src/shared/config.ts`），不需要用户配置；后端不可达时情报、路由、客户端配置仍可离线使用。
+情报服务地址由客户端内置写死（`apps/desktop/src/shared/config.ts`），不是用户配置项，也不在界面中展示；后端仅管理员可通过独立后台（密码登录）访问。后端不可达时情报、路由、客户端配置仍可离线使用。
 
 ## 页面与功能
 

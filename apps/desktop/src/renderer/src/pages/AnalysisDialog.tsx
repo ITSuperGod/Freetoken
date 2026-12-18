@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, ExternalLink, Link2, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle2, Link2, Loader2, XCircle } from 'lucide-react';
 import { api, queryKeys } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
 import { formatQuota } from '@/lib/intel';
 import { toast } from '@/stores/ui';
 import { Badge, Button, Dialog, Field, Input, Textarea } from '@/components/ui';
@@ -38,8 +37,16 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
     mutationFn: (input: { url: string; note: string }) => api.intel.analyze(input),
     onSuccess: (res) => {
       setSubmissionId(res.submission.id);
-      if (res.submission.status !== 'completed' && res.submission.status !== 'failed') {
-        toast.info('已提交链接分析', `任务 #${res.submission.id} 正在后台抓取与提取`);
+      const count = res.candidates.length;
+      const st = res.submission.status;
+      if (st === 'completed' && count > 0) {
+        toast.success('已提交审核', `已提取 ${count} 条候选活动，等待管理员审核后发布`);
+      } else if (st === 'completed') {
+        toast.info('分析完成', '未识别出符合条件的免费额度活动');
+      } else if (st === 'failed') {
+        toast.error('分析失败', res.submission.error || '请确认链接可公开访问，或稍后重试');
+      } else {
+        toast.info('已提交审核', `任务 #${res.submission.id} 正在抓取与提取，完成后进入审核队列`);
       }
     },
     onError: (err) => {
@@ -99,7 +106,6 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
 
   const sub = submission.data?.submission;
   const candidates = submission.data?.candidates ?? [];
-  const reviewUrl = submission.data?.review_url ?? '';
 
   return (
     <Dialog
@@ -195,6 +201,18 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
               </p>
             ) : null}
 
+            {sub.status === 'completed' && candidates.length > 0 ? (
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-ok/35 bg-ok/8 px-3 py-2.5 text-xs leading-relaxed text-ok">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="font-semibold">已提交审核</div>
+                  <div className="text-ok/85">
+                    共提取 {candidates.length} 条候选活动，已进入后台审核队列；管理员审核通过后会自动进入下一次情报快照。
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             {candidates.map((c) => {
               const payload = (c.payload ?? {}) as CandidatePayload;
               const offer = payload.offer ?? {};
@@ -268,25 +286,6 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
                 </div>
               );
             })}
-
-            {sub.status === 'completed' && candidates.length > 0 ? (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[11px] text-faint">
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-3 w-3" />
-                  候选已进入后台审核队列，管理员审核通过后会自动进入下一次情报快照
-                  {sub.created_at ? <span>· 提交于 {formatDateTime(sub.created_at)}</span> : null}
-                </span>
-                {reviewUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => void api.app.openExternal(reviewUrl)}
-                    className="inline-flex items-center gap-1 text-accent/80 hover:text-accent hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" /> 打开审核后台
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>

@@ -194,9 +194,9 @@ export class IntelService {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (controller.signal.aborted && !options.signal?.aborted) {
-        throw new HttpError(0, `请求后端超时：${base}`);
+        throw new HttpError(0, '请求情报服务超时，请稍后重试');
       }
-      throw new HttpError(0, `无法连接情报后端 ${base}（${msg}）。本地情报与网关仍可离线使用。`);
+      throw new HttpError(0, `无法连接情报服务（${msg}）。本地情报与网关仍可离线使用。`);
     } finally {
       clearTimeout(timeout);
       options.signal?.removeEventListener('abort', onAbort);

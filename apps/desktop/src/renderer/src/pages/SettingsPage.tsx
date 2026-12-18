@@ -17,7 +17,6 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { AppSettings } from '@shared/api';
-import { INTEL_BASE_URL } from '@shared/config';
 import { api, queryKeys } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/format';
 import { toast } from '@/stores/ui';
@@ -198,10 +197,8 @@ export function SettingsPage() {
           </Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs">
-            <span className="text-faint">情报服务地址</span>
-            <code className="font-mono text-fg/85">{INTEL_BASE_URL}</code>
-            <span className="text-faint">（客户端内置，不支持修改）</span>
+          <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-xs text-muted">
+            免费额度情报由 FreeToken 官方情报服务统一收集与更新，桌面端会自动同步；该服务仅管理员可管理，客户端不展示其地址。
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" loading={testing} onClick={() => void testBackend()}>

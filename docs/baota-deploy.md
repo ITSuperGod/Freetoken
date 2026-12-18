@@ -60,8 +60,8 @@ return [
     'timezone' => 'Asia/Shanghai',
     'http_timeout' => 120,
 
-    // 搜索发现间隔（分钟，默认 12 小时）；每次最多新增分析 20 条
-    'search_interval_minutes' => 720,
+    // 搜索发现间隔（分钟，默认 3 小时）；每次最多新增分析 20 条
+    'search_interval_minutes' => 180,
     'search_max_new' => 20,
     'source_fetch_limit' => 10,
     'analyze_max' => 10,
@@ -121,7 +121,7 @@ fastcgi_read_timeout 300s;
 
 这一条命令会自动判断哪些任务到期并执行（未到期自动跳过，并用文件锁避免重叠）：
 
-1. **搜索发现**：每 12 小时用 DeepSeek Search 按搜索词发现新链接，写入提交队列（`search_interval_minutes`）。
+1. **搜索发现**：默认每 3 小时用 DeepSeek Search 按搜索词发现新链接，写入提交队列（`search_interval_minutes`，默认 180）。搜索调用失败时不会推进 `last_search_at`，下一次计划任务会自动重试。
 2. **来源监控**：按每个来源的 `fetch_interval_minutes`（种子默认 720 分钟）用 DeepSeek Fetch 检查官方价格/文档页，内容变化时重新分析。
 3. **分析队列**：把待处理提交逐条同步抓取 + DeepSeek 抽取为待审核候选（每次最多 `analyze_max` 条）。
 
@@ -191,7 +191,8 @@ php backend/tests/run.php
 - **提示 `DEEPSEEK_API_KEY 未配置`**：检查 `config.php` 的 `deepseek_api_key`，或服务器环境变量是否正确传递；纯 PHP 无需清缓存。
 - **写接口 401**：服务端启用了 `INTEL_API_KEY`，但桌面端内置 Key（`apps/desktop/src/shared/config.ts` 的 `INTEL_API_KEY`）不一致；或者你的站点在加写鉴权后建议对桌面端用户使用同一个内置值。
 - **管理后台登录后又跳回登录页**：确认 PHP session 目录（宝塔 PHP 配置的 `session.save_path`）可写，浏览器允许该站点 Cookie。
-- **计划任务没执行搜索**：搜索默认 12 小时一次、来源默认 12 小时一次，未到期会跳过；看 `data/cron.log` 或后台「运行状态」的最近时间，也可以在后台点「立即运行一次采集」。
-- **DeepSeek 费用**：Search / Fetch 每 1000 次成功请求 5 元，失败/空结果不计费；抽取使用 `deepseek-flash` 的 JSON Output，空闲时段价格减半。默认每 12 小时搜索 6 个搜索词、每次最多新增 20 条分析，日成本一般在分/毛级别。
+- **计划任务没执行搜索**：搜索默认 3 小时一次（`search_interval_minutes`）、来源默认 12 小时一次，未到期会跳过；看 `backend/data/cron.log` 或后台「运行状态」的最近运行/搜索时间。后台若出现「计划任务最近 30 分钟内没有运行记录」，说明宝塔计划任务路径或 PHP 版本不对；也可以在后台点「立即运行一次采集」。
+- **搜到候选但桌面端没有活动**：搜索/分析只会把结果放入「待审核候选」，需要在 `/admin` 逐条点击「审核通过」后才会进入快照并推送到桌面端。
+- **DeepSeek 费用**：Search / Fetch 每 1000 次成功请求 5 元，失败/空结果不计费；抽取使用 `deepseek-flash` 的 JSON Output，空闲时段价格减半。默认每 3 小时搜索 6 个搜索词、每次最多新增 20 条分析，日成本一般在分/毛级别。
 - **安全**：站点运行目录必须是 `public/`；设置 `intel_api_key`；修改 `admin_password`；不要把生产 `config.php` 提交到 Git。
 - **并发**：数据文件通过 `.lock` 文件锁串行读写并原子替换；计划任务有 `run.lock` 防止重叠。单机自用足够，不建议多实例同时挂同一份数据目录。
