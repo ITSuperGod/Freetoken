@@ -62,6 +62,34 @@ export interface ProbeResult {
   modelId?: string;
 }
 
+/** 自动获取模型 ID 的结果（调用平台 /models 等接口） */
+export interface ModelFetchResult {
+  ok: boolean;
+  models: string[];
+  endpoint: string | null;
+  status: number;
+  message: string;
+  authFailed: boolean;
+}
+
+export interface ProviderModelFetchInput {
+  providerId?: string;
+  slug?: string;
+  baseUrl: string;
+  protocol?: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+}
+
+export interface ProviderModelRefreshResult extends ModelFetchResult {
+  provider: ProviderConfig | null;
+  added: string[];
+}
+
+export interface PlatformModelFetchResult extends ModelFetchResult {
+  record: PlatformKeyRecord;
+}
+
 export interface RoutingPreviewCandidate {
   key: string;
   providerId: string;
@@ -220,6 +248,9 @@ export interface ClaimStateEvent {
     imported?: boolean;
     providerName?: string | null;
     providerId?: string | null;
+    /** 自动获取到的模型 ID 数量 */
+    modelsFetched?: number;
+    modelCount?: number;
   };
 }
 
@@ -281,6 +312,8 @@ export interface PlatformKeyRecord {
   baseUrl: string | null;
   protocol: string;
   models: string[];
+  modelsFetchedAt: number | null;
+  modelsError: string | null;
   quota: { value: number | null; unit: string | null; resetPeriod: string | null } | null;
   hasKey: boolean;
   keyLast4: string | null;
@@ -316,6 +349,8 @@ export interface PlatformImportInput {
   baseUrl: string;
   protocol?: string;
   models?: string[];
+  /** 是否在导入前自动调用平台接口获取模型 ID（默认 true） */
+  autoFetchModels?: boolean;
   quota?: PlatformKeySaveInput['quota'];
   notes?: string | null;
   apiKey?: string;
@@ -326,6 +361,8 @@ export interface PlatformImportResult {
   provider: ProviderConfig;
   created: boolean;
   apiKeyLast4: string;
+  /** 导入前自动获取模型 ID 的结果（未尝试时为 null/undefined） */
+  modelsFetched?: ModelFetchResult | null;
 }
 
 export interface CapturedCredential {
@@ -377,6 +414,8 @@ export interface FreetokenAPI {
     remove(id: string): Promise<ProviderConfig[]>;
     reorder(ids: string[]): Promise<ProviderConfig[]>;
     probe(input: { providerId: string; modelId: string }): Promise<ProbeResult>;
+    fetchModels(input: ProviderModelFetchInput): Promise<ModelFetchResult>;
+    refreshModels(providerId: string): Promise<ProviderModelRefreshResult>;
   };
   aliases: {
     list(): Promise<CustomAlias[]>;
@@ -433,6 +472,7 @@ export interface FreetokenAPI {
     save(input: PlatformKeySaveInput): Promise<PlatformKeyRecord>;
     importToProvider(input: PlatformImportInput): Promise<PlatformImportResult>;
     check(platformSlug: string): Promise<PlatformKeyRecord>;
+    fetchModels(platformSlug: string): Promise<PlatformModelFetchResult>;
     remove(platformSlug: string): Promise<void>;
   };
   events: {

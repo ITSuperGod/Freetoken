@@ -7,6 +7,7 @@ import { AppDatabase } from './db';
 import { GatewayManager } from './gateway-manager';
 import { IntelService } from './intel-service';
 import { registerIpc } from './ipc';
+import { mergeModelIds } from './model-catalog';
 import { PasskeyService } from './passkeys';
 import { ProviderService } from './providers';
 import { SecretStore } from './secrets';
@@ -90,7 +91,7 @@ async function bootstrap(): Promise<void> {
     db,
     getWindow: () => mainWindow,
     onEvent: (event) => broadcast('claim:event', event),
-    onCredential: (input) => {
+    onCredential: async (input) => {
       const record = passkeys.capture({
         providerSlug: input.providerSlug,
         platformName: input.platformName,
@@ -107,8 +108,18 @@ async function bootstrap(): Promise<void> {
       let imported = false;
       let providerName: string | null = null;
       let providerId: string | null = null;
+      let modelsFetched = 0;
+      let modelCount = 0;
+      let currentRecord = record;
       const baseUrl = record.baseUrl ?? input.baseUrl ?? null;
       if (baseUrl) {
+        try {
+          const fetched = await passkeys.fetchModels(record.platformSlug, { timeoutMs: 6_000 });
+          if (fetched.ok) modelsFetched = fetched.models.length;
+          currentRecord = fetched.record;
+        } catch (err) {
+          console.warn('[claim] auto model fetch failed:', err instanceof Error ? err.message : err);
+        }
         try {
           const result = passkeys.importToProvider(
             {
@@ -117,7 +128,7 @@ async function bootstrap(): Promise<void> {
               offerId: record.offerId ?? input.offerId ?? null,
               baseUrl,
               protocol: record.protocol || input.protocol || 'openai',
-              models: input.models !== undefined ? input.models : record.models,
+              models: mergeModelIds(input.models, currentRecord.models),
               quota: input.quota,
             },
             providers,
@@ -126,6 +137,7 @@ async function bootstrap(): Promise<void> {
           imported = true;
           providerName = result.provider.name;
           providerId = result.provider.id;
+          modelCount = result.provider.models.length;
         } catch (err) {
           console.warn('[claim] auto import failed:', err instanceof Error ? err.message : err);
         }
@@ -136,6 +148,8 @@ async function bootstrap(): Promise<void> {
         imported,
         providerName,
         providerId,
+        modelsFetched,
+        modelCount,
       };
     },
   });

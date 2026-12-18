@@ -17,6 +17,8 @@ export const IPC = {
   providersRemove: 'providers:remove',
   providersReorder: 'providers:reorder',
   providersProbe: 'providers:probe',
+  providersFetchModels: 'providers:fetch-models',
+  providersRefreshModels: 'providers:refresh-models',
 
   aliasesList: 'aliases:list',
   aliasesSave: 'aliases:save',
@@ -58,6 +60,7 @@ export const IPC = {
   passkeysSave: 'passkeys:save',
   passkeysImport: 'passkeys:import',
   passkeysCheck: 'passkeys:check',
+  passkeysFetchModels: 'passkeys:fetch-models',
   passkeysRemove: 'passkeys:remove',
 } as const;
 

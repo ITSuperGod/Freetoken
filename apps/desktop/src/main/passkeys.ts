@@ -1,14 +1,17 @@
 import type { ModelConfig, ModelQuotaConfig, ProviderProtocol } from '@freetoken/core';
 import type {
   CapturedCredential,
+  ModelFetchResult,
   PlatformImportInput,
   PlatformImportResult,
   PlatformKeyRecord,
   PlatformKeySaveInput,
   PlatformKeyStatus,
+  PlatformModelFetchResult,
   PlatformQuotaInfo,
 } from '@shared/api';
 import type { AppDatabase } from './db';
+import { fetchModelIds, mergeModelIds } from './model-catalog';
 import type { ProviderService } from './providers';
 import type { SecretStore } from './secrets';
 
@@ -22,6 +25,8 @@ interface StoredPlatformKey {
   baseUrl: string | null;
   protocol: string;
   models: string[];
+  modelsFetchedAt: number | null;
+  modelsError: string | null;
   quota: { value: number | null; unit: string | null; resetPeriod: string | null } | null;
   status: PlatformKeyStatus;
   statusMessage: string | null;
@@ -93,7 +98,7 @@ function normalizeModels(input: unknown): string[] {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     models.push(id.slice(0, 200));
-    if (models.length >= 100) break;
+    if (models.length >= 200) break;
   }
   return models;
 }
@@ -246,7 +251,12 @@ export class PasskeyService {
     try {
       const parsed = JSON.parse(row.data) as StoredPlatformKey;
       if (!parsed || typeof parsed !== 'object') return null;
-      return parsed;
+      return {
+        ...parsed,
+        models: normalizeModels(parsed.models),
+        modelsFetchedAt: typeof parsed.modelsFetchedAt === 'number' ? parsed.modelsFetchedAt : null,
+        modelsError: typeof parsed.modelsError === 'string' ? parsed.modelsError : null,
+      };
     } catch {
       return null;
     }
@@ -305,6 +315,8 @@ export class PasskeyService {
       baseUrl: null,
       protocol: 'openai',
       models: [],
+      modelsFetchedAt: null,
+      modelsError: null,
       quota: null,
       status: 'saved',
       statusMessage: null,
@@ -345,6 +357,8 @@ export class PasskeyService {
       statusMessage: keyChanged ? null : base.statusMessage,
       lastCheckedAt: keyChanged ? null : base.lastCheckedAt,
       quotaInfo: keyChanged ? null : base.quotaInfo,
+      modelsFetchedAt: keyChanged ? null : base.modelsFetchedAt,
+      modelsError: keyChanged ? null : base.modelsError,
       savedAt: keyChanged || !existing ? now : base.savedAt,
       updatedAt: now,
     };
@@ -593,6 +607,80 @@ export class PasskeyService {
         message,
       },
     });
+  }
+
+  /** 将自动获取模型的结果写入平台密钥记录（合并模型 ID、记录时间/错误，鉴权失败时标记过期）。 */
+  applyModelsFetch(platformSlug: string, result: ModelFetchResult): PlatformModelFetchResult | null {
+    const slug = normalizeSlug(platformSlug);
+    const meta = this.rowToStored(slug);
+    if (!meta) return null;
+    const now = Date.now();
+    if (result.authFailed) {
+      const message = `密钥已过期或无效（HTTP ${result.status || 401}），请重新登录平台获取新的 API Key`;
+      const record = this.finish(meta, {
+        status: 'expired',
+        statusMessage: message,
+        lastCheckedAt: now,
+        modelsError: result.message || message,
+        quotaInfo: {
+          checkedAt: now,
+          source: 'none',
+          remaining: null,
+          total: null,
+          used: null,
+          currency: null,
+          unit: null,
+          message,
+        },
+      });
+      return { ...result, message: result.message || message, record };
+    }
+    if (result.ok && result.models.length > 0) {
+      const record = this.finish(meta, {
+        models: mergeModelIds(meta.models, result.models),
+        modelsFetchedAt: now,
+        modelsError: null,
+      });
+      return { ...result, record };
+    }
+    const record = this.finish(meta, { modelsError: result.message || '自动获取模型 ID 失败' });
+    return { ...result, record };
+  }
+
+  /** 调用平台 `/models` 接口自动获取模型 ID，并更新本地平台密钥记录。 */
+  async fetchModels(
+    platformSlug: string,
+    options?: { timeoutMs?: number; baseUrl?: string | null; apiKey?: string | null; protocol?: string },
+  ): Promise<PlatformModelFetchResult> {
+    const slug = normalizeSlug(platformSlug);
+    const meta = this.rowToStored(slug);
+    const apiKey = (options?.apiKey ?? '').trim() || this.getKey(slug) || '';
+    if (!apiKey) throw new Error('该平台尚未保存密钥，请先登录获取或保存 API Key');
+    const baseUrl = cleanBaseUrl(options?.baseUrl ?? meta?.baseUrl ?? null);
+    if (!baseUrl) {
+      const result: ModelFetchResult = {
+        ok: false,
+        models: [],
+        endpoint: null,
+        status: 0,
+        message: '尚未配置 API Base URL，无法自动获取模型 ID',
+        authFailed: false,
+      };
+      if (meta) return { ...result, record: this.applyModelsFetch(slug, result)?.record ?? this.toRecord(meta) };
+      throw new Error('尚未配置 API Base URL，无法自动获取模型 ID');
+    }
+    const result = await fetchModelIds({
+      baseUrl,
+      apiKey,
+      protocol: options?.protocol ?? meta?.protocol ?? 'openai',
+      timeoutMs: options?.timeoutMs,
+      fetchImpl: this.fetchImpl,
+    });
+    if (meta) {
+      const applied = this.applyModelsFetch(slug, result);
+      if (applied) return applied;
+    }
+    throw new Error(result.message || '尚未保存该平台密钥记录，请先保存 API Key');
   }
 
   async check(platformSlug: string): Promise<PlatformKeyRecord> {

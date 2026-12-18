@@ -38,14 +38,17 @@ export interface CapturedExtractionResult {
   imported?: boolean;
   providerName?: string | null;
   providerId?: string | null;
+  /** 自动获取到的模型 ID 数量 */
+  modelsFetched?: number;
+  modelCount?: number;
 }
 
 export interface ClaimServiceOptions {
   db: AppDatabase;
   getWindow: () => BrowserWindow | null;
   onEvent: (event: ClaimStateEvent) => void;
-  /** 从页面提取到疑似 API Key 时回调（保存平台密钥并尝试自动导入供应商） */
-  onCredential?: (input: CapturedExtraction) => CapturedExtractionResult | null;
+  /** 从页面提取到疑似 API Key 时回调（保存平台密钥、自动获取模型 ID 并尝试导入供应商） */
+  onCredential?: (input: CapturedExtraction) => CapturedExtractionResult | null | Promise<CapturedExtractionResult | null>;
 }
 
 interface SavedClaimSession {
@@ -889,7 +892,7 @@ export class ClaimService {
         this.seenPageKeys.add(value);
         const label = String(item?.label ?? 'API Key') || 'API Key';
         this.recordExtracted(label, value);
-        this.tryCapture(label, value);
+        void this.tryCapture(label, value);
       }
     } catch {
       // 页面跳转中或脚本被限制执行，下次轮询再试
@@ -906,7 +909,7 @@ export class ClaimService {
   }
 
   /** 尝试把提取到的内容识别为平台 API Key 并持久化到本地密钥库。 */
-  private tryCapture(label: string, value: string): void {
+  private async tryCapture(label: string, value: string): Promise<void> {
     const state = this.state;
     const meta = this.captureMeta;
     if (!state || !meta || !this.opts.onCredential) return;
@@ -921,7 +924,7 @@ export class ClaimService {
       // ignore
     }
     try {
-      const saved = this.opts.onCredential({
+      const saved = await this.opts.onCredential({
         ...meta,
         providerSlug: state.providerSlug || meta.providerSlug,
         label,
@@ -929,10 +932,11 @@ export class ClaimService {
         url,
       });
       if (saved) {
+        const modelNote = saved.modelCount ? `，${saved.modelCount} 个模型 ID` : saved.modelsFetched ? `，自动获取 ${saved.modelsFetched} 个模型 ID` : '';
         this.log(
           'info',
           saved.imported
-            ? `已自动保存平台密钥并导入供应商（${saved.platformSlug} ····${saved.keyLast4 ?? '????'}${saved.providerName ? ` → ${saved.providerName}` : ''}）`
+            ? `已自动保存平台密钥并导入供应商（${saved.platformSlug} ····${saved.keyLast4 ?? '????'}${saved.providerName ? ` → ${saved.providerName}` : ''}${modelNote}）`
             : `已自动保存平台密钥（${saved.platformSlug} ····${saved.keyLast4 ?? '????'}）`,
         );
         this.emit(undefined, {
@@ -942,6 +946,8 @@ export class ClaimService {
           imported: saved.imported === true,
           providerName: saved.providerName ?? null,
           providerId: saved.providerId ?? null,
+          modelsFetched: saved.modelsFetched,
+          modelCount: saved.modelCount,
         });
       }
     } catch {
@@ -1048,7 +1054,7 @@ export class ClaimService {
         const key = step.saveAs || `step${index}`;
         this.state!.vars[key] = result.value;
         this.recordExtracted(key, result.value);
-        this.tryCapture(key, result.value);
+        await this.tryCapture(key, result.value);
         break;
       }
       case 'human': {
@@ -1071,7 +1077,7 @@ export class ClaimService {
         if (userValue !== undefined && step.saveAs) {
           this.state.vars[step.saveAs] = userValue;
           this.state.extracted.push({ label: step.saveAs, value: userValue });
-          this.tryCapture(step.saveAs, userValue);
+          await this.tryCapture(step.saveAs, userValue);
         }
         break;
       }

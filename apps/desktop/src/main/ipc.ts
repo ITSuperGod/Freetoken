@@ -6,8 +6,10 @@ import type {
   ClaimReportInput,
   ClaimStartInput,
   ClientId,
+  ModelFetchResult,
   PlatformImportInput,
   PlatformKeySaveInput,
+  ProviderModelFetchInput,
   ProviderSaveInput,
   Rect,
   UsageRange,
@@ -17,6 +19,7 @@ import type { ClaimService } from './claim-service';
 import type { ClientConfigService } from './client-configs';
 import type { GatewayManager } from './gateway-manager';
 import type { IntelService } from './intel-service';
+import { fetchModelIds, mergeModelIds } from './model-catalog';
 import type { PasskeyService } from './passkeys';
 import type { ProviderService } from './providers';
 import type { SettingsService } from './settings';
@@ -148,6 +151,61 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return gateway.probe(input.providerId, input.modelId);
   });
+  handle(IPC.providersFetchModels, async (input: ProviderModelFetchInput) => {
+    if (!input || typeof input !== 'object' || typeof input.baseUrl !== 'string') {
+      throw new Error('缺少 API Base URL');
+    }
+    let apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
+    if (!apiKey && typeof input.providerId === 'string' && input.providerId) {
+      apiKey = providers.get(input.providerId, true)?.apiKey ?? '';
+    }
+    if (!apiKey && typeof input.slug === 'string' && input.slug.trim()) {
+      apiKey = passkeys.getKey(input.slug) ?? '';
+    }
+    if (!apiKey) throw new Error('请先填写 API Key，或先登录平台保存密钥');
+    const headers: Record<string, string> = {};
+    if (input.headers && typeof input.headers === 'object') {
+      for (const [key, value] of Object.entries(input.headers)) {
+        if (typeof key === 'string' && key.trim() && value !== undefined && value !== null) {
+          headers[key.trim()] = String(value);
+        }
+      }
+    }
+    return fetchModelIds({
+      baseUrl: input.baseUrl,
+      apiKey,
+      protocol: typeof input.protocol === 'string' ? input.protocol : 'openai',
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+      timeoutMs: 10_000,
+    });
+  });
+  handle(IPC.providersRefreshModels, async (id: unknown) => {
+    if (typeof id !== 'string' || !id) throw new Error('供应商 ID 不正确');
+    const provider = providers.get(id, true);
+    if (!provider) throw new Error('供应商不存在');
+    if (!provider.apiKey) throw new Error('该供应商尚未设置 API Key');
+    const fetched = await fetchModelIds({
+      baseUrl: provider.baseUrl,
+      apiKey: provider.apiKey,
+      protocol: provider.protocol,
+      headers: provider.headers,
+      timeoutMs: 10_000,
+    });
+    if (!fetched.ok) {
+      return { ...fetched, provider: providers.get(id, false), added: [] };
+    }
+    const existing = new Set(provider.models.map((m) => m.id));
+    const added = fetched.models.filter((modelId) => !existing.has(modelId));
+    if (added.length > 0) {
+      const merged = [
+        ...provider.models,
+        ...added.map((modelId) => ({ id: modelId, free: false, tags: [] as string[], enabled: true, quota: null })),
+      ];
+      providers.save({ ...provider, models: merged, apiKey: undefined });
+      applyGatewayConfig();
+    }
+    return { ...fetched, provider: providers.get(id, false), added };
+  });
 
   // ---------- 自定义虚拟模型 ----------
   handle(IPC.aliasesList, async () => providers.aliasList());
@@ -277,13 +335,35 @@ export function registerIpc(deps: IpcDeps): void {
   });
   handle(IPC.passkeysImport, async (input: PlatformImportInput) => {
     if (!input || typeof input !== 'object') throw new Error('导入参数不正确');
-    const result = passkeys.importToProvider(input, providers);
+    const key = (typeof input.apiKey === 'string' ? input.apiKey.trim() : '') || passkeys.getKey(input.platformSlug) || '';
+    const existing = passkeys.get(input.platformSlug);
+    let fetched: ModelFetchResult | null = null;
+    if (input.autoFetchModels !== false && input.baseUrl && key) {
+      fetched = await fetchModelIds({
+        baseUrl: input.baseUrl,
+        apiKey: key,
+        protocol: input.protocol,
+        timeoutMs: 8_000,
+      });
+    }
+    const baseModels = input.models && input.models.length > 0 ? input.models : (existing?.models ?? []);
+    const models = mergeModelIds(baseModels, fetched?.ok ? fetched.models : []);
+    const result = passkeys.importToProvider({ ...input, models }, providers);
+    let record = result.record;
+    if (fetched) {
+      const applied = passkeys.applyModelsFetch(result.record.platformSlug, fetched);
+      if (applied) record = applied.record;
+    }
     applyGatewayConfig();
-    return result;
+    return { ...result, record, modelsFetched: fetched };
   });
   handle(IPC.passkeysCheck, async (platformSlug: unknown) => {
     if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');
     return passkeys.check(platformSlug);
+  });
+  handle(IPC.passkeysFetchModels, async (platformSlug: unknown) => {
+    if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');
+    return passkeys.fetchModels(platformSlug);
   });
   handle(IPC.passkeysRemove, async (platformSlug: unknown) => {
     if (typeof platformSlug !== 'string' || !platformSlug.trim()) throw new Error('平台标识不正确');

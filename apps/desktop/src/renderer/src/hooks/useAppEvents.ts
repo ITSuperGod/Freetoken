@@ -75,10 +75,15 @@ export function useAppEvents(): void {
           }
           if (payload.captured) {
             const captured = payload.captured;
+            const modelText = captured.modelCount
+              ? ` · ${captured.modelCount} 个模型 ID`
+              : captured.modelsFetched
+                ? ` · 自动获取 ${captured.modelsFetched} 个模型 ID`
+                : '';
             if (captured.imported) {
               toast.success(
                 '已自动保存密钥并导入供应商',
-                `${captured.platformSlug} · 尾号 ${captured.keyLast4 ?? '????'}${captured.providerName ? `，已同步到「${captured.providerName}」与本地网关` : '，已同步本地网关'}`,
+                `${captured.platformSlug} · 尾号 ${captured.keyLast4 ?? '????'}${modelText}${captured.providerName ? `，已同步到「${captured.providerName}」与本地网关` : '，已同步本地网关'}`,
               );
             } else {
               toast.success(

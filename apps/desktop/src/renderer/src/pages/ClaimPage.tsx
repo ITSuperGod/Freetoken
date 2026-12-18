@@ -117,7 +117,7 @@ export function ClaimPage() {
   const addressEditingRef = useRef(false);
   const [keyInput, setKeyInput] = useState('');
   const keyInputRef = useRef<HTMLInputElement | null>(null);
-  const [keyBusy, setKeyBusy] = useState<'save' | 'check' | 'import' | null>(null);
+  const [keyBusy, setKeyBusy] = useState<'save' | 'check' | 'import' | 'models' | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [keyEditOpen, setKeyEditOpen] = useState(false);
 
@@ -626,6 +626,30 @@ export function ClaimPage() {
     }
   };
 
+  const fetchPasskeyModels = async () => {
+    if (!keySlug) return;
+    setKeyBusy('models');
+    try {
+      const res = await api.passkeys.fetchModels(keySlug);
+      void qc.invalidateQueries({ queryKey: queryKeys.passkeys });
+      if (res.ok) {
+        const total = res.record.models.length;
+        toast.success(
+          '已自动获取模型 ID',
+          `${keyPlatformLabel ?? keySlug} · 本次获取 ${res.models.length} 个，当前共 ${total} 个`,
+        );
+      } else if (res.authFailed || res.record.status === 'expired') {
+        toast.warn('平台密钥已过期', res.message || '请重新登录平台获取新的 API Key');
+      } else {
+        toast.warn('自动获取模型 ID 失败', res.message || '平台未返回模型列表');
+      }
+    } catch (err) {
+      toast.error('自动获取模型 ID 失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setKeyBusy(null);
+    }
+  };
+
   const importPasskey = async (apiKeyOverride?: string) => {
     if (!keySlug) return;
     const apiKey = (apiKeyOverride ?? keyInput).trim();
@@ -655,7 +679,17 @@ export function ClaimPage() {
       void qc.invalidateQueries({ queryKey: queryKeys.providers });
       void qc.invalidateQueries({ queryKey: queryKeys.gatewayRuntime });
       void qc.invalidateQueries({ queryKey: queryKeys.clients });
-      toast.success(res.created ? '已一键导入供应商' : '已更新供应商配置', `${res.provider.name} · 密钥尾号 ${res.apiKeyLast4}，本地网关已同步`);
+      const fetched = res.modelsFetched;
+      const modelText = fetched?.ok
+        ? ` · 自动获取 ${fetched.models.length} 个模型 ID（共 ${res.provider.models.length} 个）`
+        : '';
+      toast.success(
+        res.created ? '已一键导入供应商' : '已更新供应商配置',
+        `${res.provider.name}${modelText} · 密钥尾号 ${res.apiKeyLast4}，本地网关已同步`,
+      );
+      if (fetched && !fetched.ok && res.provider.models.length === 0) {
+        toast.warn('模型 ID 未自动获取', `${fetched.message}，可在右侧点击「自动获取模型 ID」或手动填写`);
+      }
     } catch (err) {
       toast.error('一键导入失败', err instanceof Error ? err.message : String(err));
     } finally {
@@ -1411,6 +1445,52 @@ export function ClaimPage() {
                           该活动/平台未登记 API Base URL，无法一键导入；可到「供应商」页手动添加。
                         </div>
                       )}
+                      <div className="space-y-1 border-t border-line/70 pt-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted">模型 ID（{keyRecord.models.length}）</span>
+                          <button
+                            type="button"
+                            disabled={!keyRecord.hasKey || keyExpired || keyBusy !== null}
+                            onClick={() => void fetchPasskeyModels()}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-medium text-accent transition hover:underline disabled:opacity-45"
+                          >
+                            {keyBusy === 'models' ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            自动获取模型 ID
+                          </button>
+                        </div>
+                        {keyRecord.models.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {keyRecord.models.slice(0, 10).map((id) => (
+                              <span
+                                key={id}
+                                className="max-w-full truncate rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-fg/80 ring-1 ring-line/70"
+                                title={id}
+                              >
+                                {id}
+                              </span>
+                            ))}
+                            {keyRecord.models.length > 10 ? (
+                              <span className="self-center text-[10px] text-faint">+{keyRecord.models.length - 10}</span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="text-[10.5px] leading-relaxed text-faint">
+                            尚未获取模型 ID；一键导入时会自动调用平台 /models 接口获取，也可点击上方手动获取。
+                          </div>
+                        )}
+                        {keyRecord.modelsFetchedAt ? (
+                          <div className="text-[10px] text-faint">
+                            模型 ID 更新于 {formatRelativeTime(keyRecord.modelsFetchedAt)}
+                          </div>
+                        ) : null}
+                        {keyRecord.modelsError ? (
+                          <div className="text-[10.5px] leading-relaxed text-warn">模型获取提示：{keyRecord.modelsError}</div>
+                        ) : null}
+                      </div>
                       {keyRecord.quotaInfo ? (
                         <div className="space-y-0.5 border-t border-line/70 pt-1.5">
                           {keyRecord.quotaInfo.remaining !== null ? (
@@ -1458,7 +1538,7 @@ export function ClaimPage() {
                         variant="primary"
                         className="w-full"
                         loading={keyBusy === 'import'}
-                        disabled={keyExpired || !importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || keyBusy === 'check'}
+                        disabled={keyExpired || !importBaseUrl || (!keyRecord.hasKey && !keyInput.trim()) || (keyBusy !== null && keyBusy !== 'import')}
                         onClick={() => void importPasskey()}
                         title={keyExpired ? '密钥已过期，请重新登录平台或更换 API Key' : undefined}
                       >
@@ -1470,7 +1550,7 @@ export function ClaimPage() {
                           size="sm"
                           className="flex-1"
                           loading={keyBusy === 'check'}
-                          disabled={!keyRecord.hasKey || keyBusy === 'import'}
+                          disabled={!keyRecord.hasKey || (keyBusy !== null && keyBusy !== 'check')}
                           onClick={() => void checkPasskey()}
                         >
                           <Gauge className="h-3 w-3" /> 查询剩余额度

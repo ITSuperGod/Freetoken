@@ -208,6 +208,56 @@ describe('PasskeyService', () => {
     expect(calls.some((c) => c.url === 'https://api.example.com/v1/models')).toBe(true);
   });
 
+  it('auto-fetches and merges model IDs using the saved key', async () => {
+    passkeys.save({
+      platformSlug: 'custom-free',
+      platformName: 'Custom Free',
+      baseUrl: 'https://api.example.com/v1',
+      models: ['free-model'],
+      apiKey: 'sk-models-6666',
+    });
+    responder = (url, init) => {
+      if (url === 'https://api.example.com/v1/models') {
+        expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer sk-models-6666');
+        return jsonResponse({ data: [{ id: 'free-model' }, { id: 'free-model-2' }, { id: 'reasoner-model' }] });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    };
+
+    const result = await passkeys.fetchModels('custom-free');
+    expect(result.ok).toBe(true);
+    expect(result.models).toEqual(['free-model', 'free-model-2', 'reasoner-model']);
+    expect(result.record.models).toEqual(['free-model', 'free-model-2', 'reasoner-model']);
+    expect(result.record.modelsFetchedAt).toBeTruthy();
+    expect(result.record.modelsError).toBeNull();
+    expect(passkeys.get('custom-free')?.models).toEqual(['free-model', 'free-model-2', 'reasoner-model']);
+  });
+
+  it('marks the passkey expired when model auto-fetch gets 401', async () => {
+    passkeys.save({
+      platformSlug: 'custom-free',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-expired-7777',
+    });
+    responder = () => jsonResponse({ error: 'invalid api key' }, 401);
+
+    const result = await passkeys.fetchModels('custom-free');
+    expect(result.ok).toBe(false);
+    expect(result.authFailed).toBe(true);
+    expect(result.record.status).toBe('expired');
+    expect(result.record.statusMessage).toContain('重新登录');
+    expect(result.record.modelsError).toBeTruthy();
+  });
+
+  it('returns a readable failure when the passkey has no base URL', async () => {
+    passkeys.save({ platformSlug: 'no-url', apiKey: 'sk-no-url-8888' });
+    const result = await passkeys.fetchModels('no-url');
+    expect(result.ok).toBe(false);
+    expect(result.record.models).toEqual([]);
+    expect(result.message).toContain('Base URL');
+    expect(result.record.modelsError).toContain('Base URL');
+  });
+
   it('removes the saved key secret and metadata', () => {
     passkeys.save({ platformSlug: 'deepseek', apiKey: 'sk-remove-5555' });
     passkeys.remove('deepseek');

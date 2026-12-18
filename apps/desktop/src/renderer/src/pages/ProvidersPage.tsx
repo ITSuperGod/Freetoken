@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -13,6 +13,7 @@ import {
   Pencil,
   PlugZap,
   Plus,
+  RefreshCw,
   Server,
   Trash2,
   XCircle,
@@ -181,6 +182,7 @@ export function ProvidersPage() {
   const [removing, setRemoving] = useState<ProviderConfig | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importingOfferId, setImportingOfferId] = useState<number | null>(null);
+  const [refreshingModelsId, setRefreshingModelsId] = useState<string | null>(null);
   const [probes, setProbes] = useState<Record<string, { ok: boolean; message: string; latencyMs: number } | 'loading'>>({});
 
   const invalidate = () => {
@@ -242,6 +244,28 @@ export function ProvidersPage() {
       const msg = err instanceof Error ? err.message : String(err);
       setProbes((s) => ({ ...s, [key]: { ok: false, message: msg, latencyMs: 0 } }));
       toast.error('连接测试失败', msg);
+    }
+  };
+
+  /** 调用上游 /models 接口自动获取模型 ID，并合并进供应商配置。 */
+  const refreshModels = async (p: ProviderConfig) => {
+    setRefreshingModelsId(p.id);
+    try {
+      const res = await api.providers.refreshModels(p.id);
+      invalidate();
+      if (!res.ok) {
+        toast.warn('自动获取模型 ID 失败', `${p.name}：${res.message}`);
+        return;
+      }
+      const total = res.provider?.models.length ?? p.models.length + res.added.length;
+      toast.success(
+        res.added.length > 0 ? '已自动获取模型 ID' : '模型 ID 已是最新',
+        `${p.name} · 获取 ${res.models.length} 个，新增 ${res.added.length} 个，当前共 ${total} 个`,
+      );
+    } catch (err) {
+      toast.error('自动获取模型 ID 失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setRefreshingModelsId(null);
     }
   };
 
@@ -316,10 +340,17 @@ export function ProvidersPage() {
         quota: offer.quota,
       });
       invalidate();
+      const fetched = res.modelsFetched;
+      const modelText = fetched?.ok
+        ? ` · 自动获取 ${fetched.models.length} 个模型 ID（共 ${res.provider.models.length} 个）`
+        : ` · ${res.provider.models.length} 个模型`;
       toast.success(
         res.created ? '已一键导入供应商' : '已更新供应商配置',
-        `${res.provider.name} · 密钥尾号 ${res.apiKeyLast4}，已同步到本地网关`,
+        `${res.provider.name}${modelText} · 密钥尾号 ${res.apiKeyLast4}，已同步到本地网关`,
       );
+      if (fetched && !fetched.ok && res.provider.models.length === 0) {
+        toast.warn('模型 ID 未自动获取', `${fetched.message}；请点击编辑进入供应商，再点「自动获取模型 ID」或手动填写`);
+      }
     } catch (err) {
       toast.error('一键导入失败', err instanceof Error ? err.message : String(err));
     } finally {
@@ -333,7 +364,7 @@ export function ProvidersPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-fg">供应商</h1>
           <p className="mt-1 text-xs text-muted">
-            管理上游模型平台（API Key 使用系统安全存储加密保存，仅主进程与本地网关可见）。列表顺序即普通模式下「ft-auto」的优先顺序；免费模式只会使用勾选了「免费」的模型。
+            管理上游模型平台（API Key 使用系统安全存储加密保存，仅主进程与本地网关可见）。列表顺序即普通模式下「ft-auto」的优先顺序；点击供应商右侧刷新按钮可自动获取模型 ID；免费模式只会使用勾选了「免费」的模型。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -461,7 +492,7 @@ export function ProvidersPage() {
                     {/* 模型列表 */}
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {p.models.length === 0 ? (
-                        <span className="text-[11.5px] text-faint">尚未登记模型 —— 点击「编辑」添加模型 ID 后才能被路由</span>
+                        <span className="text-[11.5px] text-faint">尚未登记模型 —— 点击编辑添加，或点右侧刷新按钮自动获取模型 ID 后才能被路由</span>
                       ) : (
                         p.models.map((m) => {
                           const probeState = probes[`${p.id}:${m.id}`];
@@ -531,6 +562,16 @@ export function ProvidersPage() {
                       disabled={toggleEnabled.isPending}
                       label="启用供应商"
                     />
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title={p.hasApiKey ? '自动获取模型 ID' : '请先设置 API Key 后再自动获取模型 ID'}
+                      disabled={!p.hasApiKey || refreshingModelsId !== null}
+                      loading={refreshingModelsId === p.id}
+                      onClick={() => void refreshModels(p)}
+                    >
+                      {refreshingModelsId === p.id ? null : <RefreshCw className="h-3.5 w-3.5" />}
+                    </Button>
                     <Button variant="ghost" size="icon-sm" title="编辑" onClick={() => setEditing(providerToDraft(p))}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
@@ -661,6 +702,9 @@ function ProviderEditor({
   const [draft, setDraft] = useState<ProviderDraft>(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [modelFetchNote, setModelFetchNote] = useState<string | null>(null);
+  const autoFetchTriedRef = useRef(false);
 
   const isEdit = !!draft.id;
   const patch = (p: Partial<ProviderDraft>) => setDraft((d) => ({ ...d, ...p }));
@@ -668,6 +712,79 @@ function ProviderEditor({
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.key === key ? { ...m, ...p } : m)) }));
   const addModel = () => setDraft((d) => ({ ...d, models: [...d.models, emptyModel()] }));
   const removeModel = (key: string) => setDraft((d) => ({ ...d, models: d.models.filter((m) => m.key !== key) }));
+
+  /** 调用平台 /models 接口自动获取模型 ID 并合并到当前草稿。 */
+  const autoFetchModels = async (silent = false) => {
+    const baseUrl = draft.baseUrl.trim();
+    if (!/^https?:\/\//i.test(baseUrl)) {
+      if (!silent) setError('请先填写以 http:// 或 https:// 开头的 API Base URL');
+      return;
+    }
+    let headers: Record<string, string> | undefined;
+    if (draft.headersText.trim() !== '') {
+      try {
+        const parsed = JSON.parse(draft.headersText) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('必须是 JSON 对象');
+        headers = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]));
+      } catch (e) {
+        const message = `自定义 Headers 不是合法的 JSON 对象：${e instanceof Error ? e.message : String(e)}`;
+        if (!silent) setError(message);
+        return;
+      }
+    }
+    if (!draft.apiKey.trim() && !draft.hasApiKey && !draft.slug.trim() && !draft.id) {
+      if (!silent) setError('请先填写 API Key，或先登录平台保存平台密钥');
+      return;
+    }
+    setFetchingModels(true);
+    setModelFetchNote(null);
+    try {
+      const res = await api.providers.fetchModels({
+        providerId: draft.id,
+        slug: draft.slug.trim() || undefined,
+        baseUrl,
+        protocol: draft.protocol,
+        apiKey: draft.apiKey.trim() || undefined,
+        headers,
+      });
+      if (!res.ok) {
+        const message = res.authFailed ? `${res.message}，请检查或更换 API Key` : res.message;
+        setModelFetchNote(message);
+        if (res.authFailed) setError(message);
+        else if (!silent) toast.warn('自动获取模型 ID 失败', res.message);
+        return;
+      }
+      const existing = new Set(draft.models.map((m) => m.id.trim()).filter(Boolean));
+      const addedCount = res.models.filter((id) => !existing.has(id)).length;
+      setDraft((d) => {
+        const ids = new Set(d.models.map((m) => m.id.trim()).filter(Boolean));
+        const baseModels = d.models.filter((m) => m.id.trim() !== '');
+        const rows = res.models.filter((id) => !ids.has(id)).map((id) => emptyModel({ id }));
+        return { ...d, models: [...baseModels, ...rows] };
+      });
+      setError(null);
+      setModelFetchNote(`已从接口获取 ${res.models.length} 个模型 ID，新增 ${addedCount} 个，保存后生效`);
+      toast.success('已自动获取模型 ID', `获取 ${res.models.length} 个，新增 ${addedCount} 个`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setModelFetchNote(message);
+      if (!silent) toast.error('自动获取模型 ID 失败', message);
+    } finally {
+      setFetchingModels(false);
+    }
+  };
+
+  // 从情报导入 / 编辑空模型供应商时，若已有可用密钥或平台标识，自动尝试获取模型 ID
+  useEffect(() => {
+    if (autoFetchTriedRef.current) return;
+    autoFetchTriedRef.current = true;
+    const baseUrl = initial.baseUrl.trim();
+    if (!/^https?:\/\//i.test(baseUrl)) return;
+    if (initial.models.some((m) => m.id.trim() !== '')) return;
+    if (!initial.hasApiKey && !initial.apiKey.trim() && !initial.slug.trim() && !initial.id) return;
+    void autoFetchModels(true);
+    // 仅在打开编辑框时尝试一次
+  }, []);
 
   const save = async () => {
     setError(null);
@@ -864,17 +981,34 @@ function ProviderEditor({
 
         {/* 模型列表 */}
         <div>
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-fg">模型（{draft.models.length}）</div>
               <div className="mt-0.5 text-[11px] text-muted">
-                模型 ID 必须是上游真实 ID；免费模式只会路由勾选了「免费」的模型；标签 fast / smart / reasoning 用于 ft-fast / ft-smart / ft-reasoning 虚拟模型。
+                模型 ID 必须是上游真实 ID；可点击「自动获取模型 ID」调用平台 /models 接口自动填充；免费模式只会路由勾选了「免费」的模型；标签 fast / smart / reasoning 用于 ft-fast / ft-smart / ft-reasoning 虚拟模型。
               </div>
             </div>
-            <Button variant="secondary" size="sm" onClick={addModel}>
-              <Plus className="h-3 w-3" /> 添加模型
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={fetchingModels}
+                disabled={!draft.baseUrl.trim() || fetchingModels}
+                onClick={() => void autoFetchModels(false)}
+                title="调用平台 /models 接口自动获取模型 ID"
+              >
+                <RefreshCw className="h-3 w-3" /> 自动获取模型 ID
+              </Button>
+              <Button variant="secondary" size="sm" onClick={addModel}>
+                <Plus className="h-3 w-3" /> 添加模型
+              </Button>
+            </div>
           </div>
+          {modelFetchNote ? (
+            <div className="mb-2 rounded-lg border border-line bg-panel2/50 px-2.5 py-1.5 text-[11px] leading-relaxed text-muted">
+              {modelFetchNote}
+            </div>
+          ) : null}
           <div className="space-y-2">
             {draft.models.map((m, i) => (
               <ModelRow

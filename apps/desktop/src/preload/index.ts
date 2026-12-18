@@ -42,6 +42,8 @@ const api: FreetokenAPI = {
     remove: (id) => invoke(IPC.providersRemove, id),
     reorder: (ids) => invoke(IPC.providersReorder, ids),
     probe: (input) => invoke(IPC.providersProbe, input),
+    fetchModels: (input) => invoke(IPC.providersFetchModels, input),
+    refreshModels: (providerId) => invoke(IPC.providersRefreshModels, providerId),
   },
   aliases: {
     list: () => invoke(IPC.aliasesList),
@@ -89,6 +91,7 @@ const api: FreetokenAPI = {
     save: (input) => invoke(IPC.passkeysSave, input),
     importToProvider: (input) => invoke(IPC.passkeysImport, input),
     check: (platformSlug) => invoke(IPC.passkeysCheck, platformSlug),
+    fetchModels: (platformSlug) => invoke(IPC.passkeysFetchModels, platformSlug),
     remove: (platformSlug) => invoke(IPC.passkeysRemove, platformSlug),
   },
   events: {
