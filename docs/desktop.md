@@ -128,15 +128,16 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 - 情报服务：内置地址展示、测试连接、立即同步、同步间隔。
 - 本地网关：监听端口（1024–65535）、Token 显示/复制/重新生成、开机自动启动、保存并重启网关。
-- 版本管理与更新：展示当前版本，自动或手动从 GitHub Releases（`ITSuperGod/Freetoken`）检查新版本；发现新版本时弹出更新说明与下载入口。
+- 版本管理与更新：展示当前版本，自动或手动从 GitHub Releases（`ITSuperGod/Freetoken`）检查新版本；发现新版本时弹出更新说明，可在应用内直接下载、校验并自动重启安装。
 - 数据目录与客户端配置路径、快速开始指引、安全说明。
 
 ### 版本管理与更新提示
 
 - 更新信息来自 GitHub Releases API（`https://api.github.com/repos/ITSuperGod/Freetoken/releases`），应用启动约 2 秒后自动检查一次，此后每 6 小时检查一次；可在「设置 → 版本管理与更新」关闭自动检查或手动点击「检查更新」。
 - 版本比较使用语义化版本（支持 `v0.2.0` / `0.2.0` 等 tag，忽略草稿和无法解析的标签，优先正式版）。当 GitHub 上最新 Release 版本高于当前应用版本时，会在应用内弹窗提示，展示版本号、发布时间、更新说明与推荐安装包信息。
-- 弹窗与设置页提供「下载安装包 / 前往下载 / 查看 Release 页面」按钮，通过系统默认浏览器打开 GitHub 下载地址；下载后运行新的 NSIS 安装包覆盖安装即可，本地配置与数据库会保留。
-- 同一版本在一次应用运行期间只自动弹窗一次；关闭弹窗后可通过侧边栏底部「发现新版本」提示或设置页再次打开。
+- 弹窗与设置页提供「立即更新」按钮：应用内直接流式下载推荐安装包到 `%APPDATA%\Ftoken\updates`，显示下载进度，校验文件大小与 GitHub Release 提供的 SHA-256 摘要后，自动退出应用并静默运行 NSIS 安装器（`/S --updated --force-run`），安装完成后自动重新拉起新版本；本地配置与数据库会保留，无需手动打开浏览器。
+- 下载过程中可取消并回到待更新状态；校验失败、网络错误或安装启动失败会显示可读错误并支持重试，同时保留「查看 Release 页面 / 手动下载」入口。开发模式或非 Windows 环境不支持静默覆盖安装，仍回退为浏览器下载。
+- 同一版本在一次应用运行期间只自动弹窗一次；关闭弹窗后可通过侧边栏底部「发现新版本」提示或设置页再次打开，侧边栏会同步展示下载进度 / 待安装 / 安装中状态。
 - 检查结果会缓存 10 分钟并持久化最近一次成功结果；GitHub 不可达、请求超时或匿名 API 频率受限时只显示可读错误，不影响情报、领取、网关等其它功能。可通过环境变量 `GITHUB_TOKEN` 提高 GitHub API 请求限额。
 
 ## 热键与交互说明
@@ -172,11 +173,11 @@ php backend/tests/run.php
 - **免费模式报 `free_exhausted`**：所有免费模型都在冷却或额度耗尽，免费模式不会回退到付费模型；等待重置或到「模型路由 → 目标运行状态」手动重置 / 修正额度，或切到普通模式。
 - **客户端配置被手动改过**：在「客户端配置」页重新预览并写入即可，旧文件仍保留在 `.freetoken-*.bak` 备份中。
 - **应用图标**：桌面端侧边栏、窗口、安装包与快捷方式均使用 Ftoken 标志；构建资源为 `apps/desktop/build/icon.ico` / `icon.png`，替换后重新打包即可。
-- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.3.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
+- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.4.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
 
 ## 发布新版本
 
-1. 修改 `apps/desktop/package.json` 的 `version`（例如 `0.3.0`），提交并推送代码。
+1. 修改根目录与 `apps/desktop/package.json` 的 `version`（例如 `0.4.0`），提交并推送代码。
 2. 打包 Windows 安装包：`pnpm --filter @freetoken/desktop package:win`，产物在 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
 3. 在 GitHub 仓库 `ITSuperGod/Freetoken` 创建 Release，tag 填 `v<version>`，上传安装包并填写更新说明。
-4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示下载。
+4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示，点击「立即更新」即可在应用内完成热更新。

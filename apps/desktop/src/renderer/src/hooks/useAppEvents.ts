@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
+  AppUpdateEventPayload,
   ClaimStateEvent,
   GatewayEventPayload,
   IntelUpdatePayload,
   UpdateCheckResult,
+  UpdateDownloadState,
 } from '@shared/api';
 import { api, queryKeys } from '@/lib/api';
 import { toast, useUiStore } from '@/stores/ui';
@@ -115,10 +117,15 @@ export function useAppEvents(): void {
 
     offs.push(
       api.events.on('app:update', (raw) => {
-        const payload = raw as { type?: unknown; result?: UpdateCheckResult } | null;
+        const payload = raw as Partial<AppUpdateEventPayload> | null;
+        if (payload && typeof payload === 'object' && payload.type === 'download') {
+          const state = (payload as { state?: UpdateDownloadState }).state;
+          if (state) qc.setQueryData(queryKeys.updateDownload, state);
+          return;
+        }
         const result =
-          payload && typeof payload === 'object' && payload.type === 'update' && payload.result
-            ? payload.result
+          payload && typeof payload === 'object' && payload.type === 'update' && 'result' in payload
+            ? (payload as { result?: UpdateCheckResult }).result
             : (raw as UpdateCheckResult);
         if (result && typeof result === 'object' && typeof result.currentVersion === 'string') {
           qc.setQueryData(queryKeys.update, result);

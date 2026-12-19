@@ -41,6 +41,8 @@ export interface UpdateAsset {
   name: string;
   size: number;
   downloadUrl: string;
+  /** GitHub Release 提供的资源摘要（如 sha256:...），用于校验下载的安装包 */
+  digest?: string | null;
 }
 
 export interface UpdateReleaseInfo {
@@ -68,6 +70,29 @@ export interface UpdateCheckResult {
   error: string | null;
   releasesUrl: string;
 }
+
+export type UpdateDownloadPhase = 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error';
+
+/** 软件内热更新：安装包下载、校验与安装进度 */
+export interface UpdateDownloadState {
+  phase: UpdateDownloadPhase;
+  version: string | null;
+  assetName: string | null;
+  receivedBytes: number;
+  totalBytes: number;
+  /** 0–100；总大小未知时为 null */
+  percent: number | null;
+  error: string | null;
+  /** 下载完成后是否自动重启并安装 */
+  autoInstall: boolean;
+  /** 当前环境是否支持应用内下载并静默安装（安装版 Windows） */
+  canInstall: boolean;
+  updatedAt: number;
+}
+
+export type AppUpdateEventPayload =
+  | { type: 'update'; result: UpdateCheckResult }
+  | { type: 'download'; state: UpdateDownloadState };
 
 export interface IntelState {
   snapshot: IntelSnapshot | null;
@@ -430,6 +455,12 @@ export interface FreetokenAPI {
     info(): Promise<AppInfo>;
     updateState(): Promise<UpdateCheckResult | null>;
     checkUpdate(force?: boolean): Promise<UpdateCheckResult>;
+    updateDownloadState(): Promise<UpdateDownloadState>;
+    /** 开始应用内下载最新安装包，可选择下载完成后自动重启并安装 */
+    startUpdateDownload(options?: { autoInstall?: boolean }): Promise<UpdateDownloadState>;
+    cancelUpdateDownload(): Promise<UpdateDownloadState>;
+    /** 安装已校验的更新并重启应用 */
+    installUpdate(): Promise<UpdateDownloadState>;
     openExternal(url: string): Promise<void>;
     showItemInFolder(path: string): Promise<void>;
   };

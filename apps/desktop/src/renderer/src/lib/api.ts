@@ -31,4 +31,5 @@ export const queryKeys = {
   passkeys: ['passkeys'] as const,
   appInfo: ['app', 'info'] as const,
   update: ['app', 'update'] as const,
+  updateDownload: ['app', 'update-download'] as const,
 };

@@ -63,7 +63,40 @@ export function Sidebar() {
     queryFn: () => api.app.updateState(),
     staleTime: Infinity,
   });
+  const { data: downloadState } = useQuery({
+    queryKey: queryKeys.updateDownload,
+    queryFn: () => api.app.updateDownloadState(),
+    staleTime: Infinity,
+  });
   const hasUpdate = updateState?.hasUpdate === true && !!updateState.latest;
+  const activeDownload =
+    hasUpdate && downloadState && updateState.latest && downloadState.version === updateState.latest.version
+      ? downloadState
+      : null;
+  const updateBadge =
+    activeDownload?.phase === 'downloading'
+      ? `${Math.round(activeDownload.percent ?? 0)}%`
+      : activeDownload?.phase === 'verifying'
+        ? '校验中'
+        : activeDownload?.phase === 'ready'
+          ? '待安装'
+          : activeDownload?.phase === 'installing'
+            ? '安装中'
+            : activeDownload?.phase === 'error'
+              ? '失败'
+              : '更新';
+  const updateLabel =
+    activeDownload?.phase === 'downloading'
+      ? `正在下载更新 v${updateState?.latest?.version ?? ''} ${Math.round(activeDownload.percent ?? 0)}%`
+      : activeDownload?.phase === 'verifying'
+        ? `正在校验更新包 v${updateState?.latest?.version ?? ''}`
+        : activeDownload?.phase === 'ready'
+          ? `更新 v${updateState?.latest?.version ?? ''} 已就绪`
+          : activeDownload?.phase === 'installing'
+            ? '正在安装更新…'
+            : activeDownload?.phase === 'error'
+              ? '更新失败，点击重试'
+              : `发现新版本 v${updateState?.latest?.version ?? ''}`;
 
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-line bg-white">
@@ -153,13 +186,13 @@ export function Sidebar() {
             type="button"
             onClick={() => setUpdateDialogOpen(true)}
             className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[10.5px] font-medium text-blue-700 transition hover:bg-blue-100"
-            title="发现新版本，点击查看更新说明"
+            title="点击查看应用内热更新详情"
           >
-            <span className="truncate">发现新版本 v{updateState.latest?.version}</span>
-            <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">更新</span>
+            <span className="truncate">{updateLabel}</span>
+            <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">{updateBadge}</span>
           </button>
         ) : null}
-        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.3.0'} · 本地数据</div>
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.4.0'} · 本地数据</div>
       </div>
     </aside>
   );

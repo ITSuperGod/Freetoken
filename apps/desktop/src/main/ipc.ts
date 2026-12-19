@@ -57,6 +57,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle(IPC.appInfo, async () => deps.appInfo);
   handle(IPC.appUpdateState, async () => updates.getState());
   handle(IPC.appCheckUpdate, async (force: unknown) => updates.check(force === true));
+  handle(IPC.appUpdateDownloadState, async () => updates.getDownloadState());
+  handle(IPC.appStartUpdateDownload, async (options?: { autoInstall?: boolean }) =>
+    updates.startDownload({ autoInstall: options?.autoInstall === true }),
+  );
+  handle(IPC.appCancelUpdateDownload, async () => updates.cancelDownload());
+  handle(IPC.appInstallUpdate, async () => updates.install());
   handle(IPC.appOpenExternal, async (url: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('只能打开 http/https 链接');
     await shell.openExternal(url);

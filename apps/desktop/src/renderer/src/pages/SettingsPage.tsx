@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  Download,
   ExternalLink,
   FolderOpen,
   Globe,
@@ -40,6 +41,11 @@ export function SettingsPage() {
     queryFn: () => api.app.updateState(),
     staleTime: Infinity,
   });
+  const { data: downloadState } = useQuery({
+    queryKey: queryKeys.updateDownload,
+    queryFn: () => api.app.updateDownloadState(),
+    staleTime: Infinity,
+  });
   const { data: status } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 5000 });
   const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
   const setUpdateDialogOpen = useUiStore((s) => s.setUpdateDialogOpen);
@@ -49,6 +55,7 @@ export function SettingsPage() {
   const [showKey, setShowKey] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [startingUpdate, setStartingUpdate] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -130,6 +137,19 @@ export function SettingsPage() {
       toast.error('检查更新失败', err instanceof Error ? err.message : String(err));
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const startHotUpdate = async () => {
+    setStartingUpdate(true);
+    try {
+      const next = await api.app.startUpdateDownload({ autoInstall: true });
+      qc.setQueryData(queryKeys.updateDownload, next);
+      setUpdateDialogOpen(true);
+    } catch (err) {
+      toast.error('启动更新失败', err instanceof Error ? err.message : String(err));
+    } finally {
+      setStartingUpdate(false);
     }
   };
 
@@ -364,10 +384,10 @@ export function SettingsPage() {
               <Sparkles className="h-4 w-4 text-accent" /> 版本管理与更新
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次，发现新版本会弹窗提示，下载后运行安装包即可覆盖升级。
+              从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次。发现新版本后可在应用内直接下载、校验并自动重启安装，无需手动打开浏览器。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.3.0'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.4.0'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -403,16 +423,22 @@ export function SettingsPage() {
                   <Button variant="secondary" size="sm" onClick={() => setUpdateDialogOpen(true)}>
                     查看更新说明
                   </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      const url = updateState.latest?.downloadUrl;
-                      if (url) void api.app.openExternal(url);
-                    }}
-                  >
-                    <ExternalLink className="h-3 w-3" /> 立即下载
-                  </Button>
+                  {downloadState?.canInstall && updateState.latest.recommendedAsset && /\.exe$/i.test(updateState.latest.recommendedAsset.name) ? (
+                    <Button variant="primary" size="sm" loading={startingUpdate} onClick={() => void startHotUpdate()}>
+                      <Download className="h-3 w-3" /> 立即更新
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        const url = updateState.latest?.downloadUrl;
+                        if (url) void api.app.openExternal(url);
+                      }}
+                    >
+                      <ExternalLink className="h-3 w-3" /> 立即下载
+                    </Button>
+                  )}
                 </div>
               </div>
               {updateState.latest.body.trim() ? (
@@ -433,7 +459,7 @@ export function SettingsPage() {
             <div>
               <div className="text-xs font-medium text-fg">自动检查更新并在发现新版本时弹窗提示</div>
               <div className="mt-0.5 text-[11px] text-muted">
-                关闭后仅保留手动「检查更新」；修改后请点击右上角「保存设置」生效
+                关闭后仅保留手动「检查更新」；修改后请点击右上角「保存设置」生效。安装版 Windows 可一键热更新，本地配置和数据会保留。
               </div>
             </div>
             <Switch
@@ -494,7 +520,7 @@ export function SettingsPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
               <span>
-                Ftoken v{info?.version ?? '0.3.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
+                Ftoken v{info?.version ?? '0.4.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
               </span>
               <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal('https://opencode.ai/docs/config/')}>
                 <ExternalLink className="h-3 w-3" /> OpenCode 配置文档

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, safeStorage } from 'electron';
@@ -33,6 +34,7 @@ app.setPath('userData', userDataDir);
 
 let mainWindow: BrowserWindow | null = null;
 let cleanup: (() => void) | null = null;
+let pendingInstaller: string | null = null;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -186,7 +188,15 @@ async function bootstrap(): Promise<void> {
   const updates = new UpdateService({
     settings,
     currentVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    updatesDir: path.join(userDataDir, 'updates'),
     onUpdate: (result) => broadcast('app:update', { type: 'update', result }),
+    onDownload: (state) => broadcast('app:update', { type: 'download', state }),
+    onInstall: (filePath) => {
+      pendingInstaller = filePath;
+      app.quit();
+    },
   });
 
   const clients = new ClientConfigService({
@@ -237,12 +247,34 @@ async function bootstrap(): Promise<void> {
         cleanup?.();
       } finally {
         cleanup = null;
+        const installer = pendingInstaller;
+        pendingInstaller = null;
+        if (installer) launchInstaller(installer);
         app.exit(0);
       }
     };
     const timeout = new Promise<void>((resolve) => setTimeout(resolve, 2000));
     Promise.race([claim.flushStorage().catch(() => undefined), timeout]).then(finish, finish);
   });
+}
+
+/** 启动 NSIS 静默更新：--updated 跳过旧数据删除，--force-run 安装完成后自动拉起新版本。 */
+function launchInstaller(installerPath: string): void {
+  if (!fs.existsSync(installerPath)) {
+    console.error('[main] installer not found:', installerPath);
+    return;
+  }
+  try {
+    const child = spawn(installerPath, ['/S', '--updated', '--force-run'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.on('error', (err) => console.error('[main] failed to launch installer:', err));
+    child.unref();
+  } catch (err) {
+    console.error('[main] failed to spawn installer:', err);
+  }
 }
 
 function createWindow(claim: ClaimService): void {
