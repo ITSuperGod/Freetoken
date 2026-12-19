@@ -126,6 +126,7 @@ export function ClaimPage() {
   const clearClaimGoto = useUiStore((s) => s.clearClaimGoto);
   const sideCollapsed = useUiStore((s) => s.claimSideCollapsed);
   const toggleClaimSide = useUiStore((s) => s.toggleClaimSide);
+  const tutorialOpen = useUiStore((s) => s.tutorialOpen);
   const { data: intel, isPending: intelPending } = useQuery({
     queryKey: queryKeys.intel,
     queryFn: () => api.intel.state(),
@@ -290,6 +291,15 @@ export function ClaimPage() {
   const sendBounds = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
+    const zero = { x: 0, y: 0, width: 0, height: 0 };
+    // 新手教程覆盖在页面上时隐藏内嵌浏览器，避免原生视图遮挡引导层
+    if (tutorialOpen) {
+      const prevHidden = boundsRef.current;
+      if (prevHidden.x === 0 && prevHidden.y === 0 && prevHidden.width === 0 && prevHidden.height === 0) return;
+      boundsRef.current = zero;
+      void api.claim.setBounds(zero).catch(() => undefined);
+      return;
+    }
     const rect = el.getBoundingClientRect();
     const next = {
       x: Math.round(rect.left),
@@ -302,7 +312,7 @@ export function ClaimPage() {
     boundsRef.current = next;
     if (next.width >= 20 && next.height >= 20) setBoundsReady(true);
     void api.claim.setBounds(next).catch(() => undefined);
-  }, []);
+  }, [tutorialOpen]);
 
   // 容器尺寸/位置变化时同步内嵌浏览器区域；离开页面时隐藏
   useLayoutEffect(() => {
@@ -1876,7 +1886,7 @@ export function ClaimPage() {
       </section>
 
       {/* 右栏：简化领取向导 */}
-      <aside className="flex w-[356px] shrink-0 flex-col overflow-y-auto border-l border-line bg-white">
+      <aside data-tour="claim-guide" className="flex w-[356px] shrink-0 flex-col overflow-y-auto border-l border-line bg-white">
         {selectedOffer ? (
           <>
             {/* 活动信息 + 三步进度 */}

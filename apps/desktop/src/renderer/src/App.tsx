@@ -2,9 +2,11 @@ import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppEvents } from '@/hooks/useAppEvents';
 import { api, queryKeys } from '@/lib/api';
+import { hasSeenTutorial } from '@/lib/tutorial';
 import { useUiStore } from '@/stores/ui';
 import { Sidebar } from '@/components/Sidebar';
 import { Toaster } from '@/components/Toaster';
+import { TutorialTour } from '@/components/TutorialTour';
 import { UpdateDialog } from '@/components/UpdateDialog';
 import { IntelPage } from '@/pages/IntelPage';
 import { ClaimPage } from '@/pages/ClaimPage';
@@ -46,6 +48,15 @@ export function App() {
       cancelled = true;
     };
   }, [settings, qc]);
+
+  // 首次启动自动展示新手教程；完成或跳过后记住状态，不再自动弹出
+  useEffect(() => {
+    if (hasSeenTutorial()) return;
+    const timer = window.setTimeout(() => {
+      useUiStore.getState().openTutorial();
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // 发现新版本时弹窗提示（同一版本在每个应用会话中只自动弹一次）
   useEffect(() => {
@@ -94,6 +105,7 @@ export function App() {
       </main>
       <Toaster />
       <UpdateDialog />
+      <TutorialTour />
     </div>
   );
 }

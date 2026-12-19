@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import {
+  dedupeIntelEvents,
+  dedupeIntelSnapshot,
   parseAnalyzeResponse,
   parseEventsResponse,
   parseSnapshot,
@@ -50,6 +52,7 @@ export class IntelService {
   private lastAttemptAt: number | null = null;
   private error: string | null = null;
   private snapshot: IntelSnapshot | null = null;
+  private offerIdMap = new Map<number, number>();
   private source: IntelState['source'] = null;
   private disposed = false;
 
@@ -65,15 +68,24 @@ export class IntelService {
     return this.opts.settings;
   }
 
+  /** 对快照做去重并缓存「被合并活动 id -> 保留活动 id」映射，供事件去重使用。 */
+  private applySnapshot(snapshot: IntelSnapshot): IntelSnapshot {
+    const deduped = dedupeIntelSnapshot(snapshot);
+    this.snapshot = deduped.snapshot;
+    this.offerIdMap = deduped.offerIdMap;
+    return this.snapshot;
+  }
+
   private loadFromDb(): void {
     const raw = this.settings.getRaw(KEY_SNAPSHOT);
     if (raw) {
       try {
-        this.snapshot = parseSnapshot(JSON.parse(raw));
+        this.applySnapshot(parseSnapshot(JSON.parse(raw)));
         const src = this.settings.getRaw(KEY_SOURCE);
         this.source = src === 'remote' || src === 'bundled' || src === 'cache' ? src : 'cache';
       } catch {
         this.snapshot = null;
+        this.offerIdMap = new Map();
       }
     }
     if (!this.snapshot) this.loadBundledSnapshot();
@@ -83,11 +95,11 @@ export class IntelService {
     try {
       if (!fs.existsSync(this.opts.bundledSnapshotPath)) return false;
       const parsed = parseSnapshot(JSON.parse(fs.readFileSync(this.opts.bundledSnapshotPath, 'utf8')));
-      this.snapshot = parsed;
+      const snapshot = this.applySnapshot(parsed);
       this.source = 'bundled';
-      this.settings.setRaw(KEY_SNAPSHOT, JSON.stringify(parsed));
+      this.settings.setRaw(KEY_SNAPSHOT, JSON.stringify(snapshot));
       this.settings.setRaw(KEY_SOURCE, 'bundled');
-      if (this.cursor() === 0) this.settings.setRaw(KEY_CURSOR, String(parsed.events_cursor ?? 0));
+      if (this.cursor() === 0) this.settings.setRaw(KEY_CURSOR, String(snapshot.events_cursor ?? 0));
       return true;
     } catch (err) {
       console.warn('[intel] bundled snapshot unavailable:', err instanceof Error ? err.message : err);
@@ -102,7 +114,7 @@ export class IntelService {
 
   private events(): IntelEvent[] {
     const rows = this.db.all<{ data: string }>('SELECT data FROM intel_events ORDER BY id DESC LIMIT 300');
-    return rows
+    const events = rows
       .map((r) => {
         try {
           return JSON.parse(r.data) as IntelEvent;
@@ -111,6 +123,7 @@ export class IntelService {
         }
       })
       .filter((e): e is IntelEvent => !!e);
+    return dedupeIntelEvents(events, this.snapshot, this.offerIdMap);
   }
 
   getState(): IntelState {
@@ -243,13 +256,13 @@ export class IntelService {
       } else if (snapRes.ok) {
         const parsed = parseSnapshot(await snapRes.json());
         const prevVersion = this.snapshot?.version;
-        this.snapshot = parsed;
+        const snapshot = this.applySnapshot(parsed);
         this.source = 'remote';
-        this.settings.setRaw(KEY_SNAPSHOT, JSON.stringify(parsed));
+        this.settings.setRaw(KEY_SNAPSHOT, JSON.stringify(snapshot));
         this.settings.setRaw(KEY_SOURCE, 'remote');
         if (prevVersion === undefined) {
           // 首次从远端拿到快照：已包含 cursor 之前的事件，直接把游标推进到快照位置
-          this.settings.setRaw(KEY_CURSOR, String(Math.max(this.cursor(), parsed.events_cursor ?? 0)));
+          this.settings.setRaw(KEY_CURSOR, String(Math.max(this.cursor(), snapshot.events_cursor ?? 0)));
         }
       } else {
         throw new HttpError(snapRes.status, `获取快照失败：${await this.readError(snapRes)}`);

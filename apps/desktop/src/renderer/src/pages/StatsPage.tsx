@@ -338,7 +338,7 @@ export function StatsPage() {
   return (
     <div className="space-y-5">
       {/* 页头 */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div data-tour="stats-overview" className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[22px] leading-tight font-bold tracking-tight text-slate-900">用量总览</h1>

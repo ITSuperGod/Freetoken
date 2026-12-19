@@ -361,7 +361,7 @@ export function ProvidersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div data-tour="providers-top">
           <h1 className="text-xl font-bold tracking-tight text-fg">供应商</h1>
           <p className="mt-1 text-xs text-muted">
             管理上游模型平台（API Key 使用系统安全存储加密保存，仅主进程与本地网关可见）。列表顺序即普通模式下「ft-auto」的优先顺序；点击供应商右侧刷新按钮可自动获取模型 ID；免费模式只会使用勾选了「免费」的模型。

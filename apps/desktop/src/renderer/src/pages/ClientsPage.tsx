@@ -91,7 +91,7 @@ export function ClientsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
+      <div data-tour="clients-top">
         <h1 className="text-xl font-bold tracking-tight text-fg">客户端配置</h1>
         <p className="mt-1 text-xs text-muted">
           类似 CC Switch：一键把 OpenCode / Claude Code / Codex CLI 的模型配置指向本地网关的虚拟模型（ft-auto / ft-free 等），原配置会先备份；随时可一键移除恢复。

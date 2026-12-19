@@ -43,6 +43,7 @@ export function SettingsPage() {
   const { data: status } = useQuery({ queryKey: queryKeys.gatewayStatus, queryFn: () => api.gateway.status(), refetchInterval: 5000 });
   const { data: intelState } = useQuery({ queryKey: queryKeys.intel, queryFn: () => api.intel.state(), staleTime: 10_000 });
   const setUpdateDialogOpen = useUiStore((s) => s.setUpdateDialogOpen);
+  const openTutorial = useUiStore((s) => s.openTutorial);
 
   const [form, setForm] = useState<AppSettings | null>(null);
   const [showKey, setShowKey] = useState(false);
@@ -196,7 +197,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div data-tour="settings-top">
           <h1 className="text-xl font-bold tracking-tight text-fg">设置</h1>
           <p className="mt-1 text-xs text-muted">
             Ftoken 桌面端会自动从官方情报服务同步免费额度情报；本地路由、供应商与客户端配置完全离线可用。
@@ -509,6 +510,9 @@ export function SettingsPage() {
           <CardTitle className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-accent2" /> 快速上手
           </CardTitle>
+          <Button variant="secondary" size="sm" onClick={openTutorial}>
+            <KeyRound className="h-3.5 w-3.5" /> 打开新手教程
+          </Button>
         </CardHeader>
         <CardContent>
           <ol className="grid gap-2 text-[12px] leading-relaxed text-muted sm:grid-cols-2 lg:grid-cols-4">

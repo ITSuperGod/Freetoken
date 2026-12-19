@@ -1,4 +1,5 @@
 export * from './intel/schema';
+export * from './intel/dedupe';
 export * from './providers/types';
 export * from './models/aliases';
 export * from './models/policy';

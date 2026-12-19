@@ -131,6 +131,88 @@ describe('IntelService', () => {
     intel.dispose();
   });
 
+  it('deduplicates offers in remote snapshots and collapses their duplicate events', async () => {
+    const intel = makeService(ctx, settings);
+    const duplicateSnapshot = {
+      ...remoteSnapshot,
+      version: 'dedupe-test',
+      events_cursor: 0,
+      offers: [
+        {
+          id: 3,
+          provider_slug: 'aliyun-bailian',
+          provider_name: '阿里云百炼',
+          kind: 'signup_credit',
+          title: '百炼新用户 7000万 Token 免费额度',
+          quota: { value: 70000000, unit: 'tokens', reset_period: 'one_time' },
+          status: 'verified',
+          confidence: 0.9,
+          source_url: 'https://example.com/a',
+          evidence: [{ url: 'https://example.com/a', quote: '新用户赠送 7000 万 Token' }],
+        },
+        {
+          id: 11,
+          provider_slug: 'aliyun-bailian',
+          provider_name: '阿里云百炼',
+          kind: 'signup_credit',
+          title: '新用户超7000万免费Tokens',
+          quota: { value: 70000000, unit: 'tokens', reset_period: 'one_time' },
+          status: 'verified',
+          confidence: 0.95,
+          source_url: 'https://example.com/b',
+          free_models: ['qwen-plus'],
+          evidence: [{ url: 'https://example.com/b', quote: '开通百炼即送超 7000 万 Tokens' }],
+        },
+      ],
+    };
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('/snapshot')) return jsonResponse(duplicateSnapshot);
+      if (url.includes('/events')) {
+        return jsonResponse({
+          cursor: 0,
+          events: [
+            {
+              id: 21,
+              type: 'offer_created',
+              title: '百炼新人免费额度',
+              provider_id: 1,
+              offer_id: 11,
+              payload: { provider_slug: 'aliyun-bailian', kind: 'signup_credit', quota: { value: 70000000, unit: 'tokens', reset_period: 'one_time' } },
+              created_at: '2026-12-18T00:00:00Z',
+            },
+            {
+              id: 20,
+              type: 'offer_created',
+              title: '百炼新用户免费额度',
+              provider_id: 1,
+              offer_id: 3,
+              payload: { provider_slug: 'aliyun-bailian', kind: 'signup_credit', quota: { value: 70000000, unit: 'tokens', reset_period: 'one_time' } },
+              created_at: '2026-12-17T00:00:00Z',
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const state = await intel.syncNow(true);
+    expect(state.snapshot!.offers).toHaveLength(1);
+    const merged = state.snapshot!.offers[0]!;
+    expect(merged.id).toBe(11);
+    expect(merged.evidence).toHaveLength(2);
+    expect(merged.free_models).toEqual(['qwen-plus']);
+    expect(state.events.map((event) => event.id)).toEqual([21]);
+    // 去重后的快照与映射写入本地缓存，重启后直接复用去重结果
+    expect(JSON.parse(settings.getRaw('intel.snapshot')!).offers).toHaveLength(1);
+    const restarted = makeService(ctx, settings);
+    expect(restarted.getState().snapshot!.offers).toHaveLength(1);
+    expect(restarted.getState().events.map((event) => event.id)).toEqual([21]);
+    restarted.dispose();
+    intel.dispose();
+  });
+
   it('keeps cached data and records error state when backend is unreachable', async () => {
     const intel = makeService(ctx, settings);
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('ECONNREFUSED'))));

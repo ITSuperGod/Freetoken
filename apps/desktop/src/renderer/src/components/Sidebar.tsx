@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Cable,
   ChartColumnBig,
+  GraduationCap,
   KeyRound,
   Radar,
   Route,
@@ -50,6 +51,7 @@ export function Sidebar() {
   const page = useUiStore((s) => s.page);
   const setPage = useUiStore((s) => s.setPage);
   const setUpdateDialogOpen = useUiStore((s) => s.setUpdateDialogOpen);
+  const openTutorial = useUiStore((s) => s.openTutorial);
   const { data: status } = useQuery({
     queryKey: queryKeys.gatewayStatus,
     queryFn: () => api.gateway.status(),
@@ -106,6 +108,17 @@ export function Sidebar() {
       </nav>
 
       <div className="border-t border-line px-3 py-3">
+        <button
+          type="button"
+          data-tour="tutorial-button"
+          onClick={openTutorial}
+          className="mb-2 flex w-full items-center gap-2 rounded-xl border border-line bg-slate-50 px-2.5 py-2 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/60"
+          title="重新观看新手教程"
+        >
+          <GraduationCap className="h-4 w-4 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 text-[12px] font-medium text-slate-700">新手教程</span>
+          <span className="shrink-0 text-[10px] text-slate-400">2 分钟</span>
+        </button>
         <button
           type="button"
           onClick={() => setPage('routing')}

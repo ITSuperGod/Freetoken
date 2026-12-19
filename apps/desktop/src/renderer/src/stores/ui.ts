@@ -40,6 +40,10 @@ interface UiState {
   toggleSide: () => void;
   updateDialogOpen: boolean;
   setUpdateDialogOpen: (open: boolean) => void;
+  /** 新手教程（首次启动自动打开，可随时重看） */
+  tutorialOpen: boolean;
+  openTutorial: () => void;
+  closeTutorial: () => void;
   toasts: ToastItem[];
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: number) => void;
@@ -77,6 +81,9 @@ export const useUiStore = create<UiState>((set) => ({
   toggleSide: () => set((s) => ({ sideCollapsed: !s.sideCollapsed })),
   updateDialogOpen: false,
   setUpdateDialogOpen: (open) => set({ updateDialogOpen: open }),
+  tutorialOpen: false,
+  openTutorial: () => set({ tutorialOpen: true, updateDialogOpen: false }),
+  closeTutorial: () => set({ tutorialOpen: false }),
   toasts: [],
   pushToast: (toast) => {
     const id = toastSeq++;

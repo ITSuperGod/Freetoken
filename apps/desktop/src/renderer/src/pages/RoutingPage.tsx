@@ -158,7 +158,7 @@ export function RoutingPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div data-tour="routing-top">
           <h1 className="text-xl font-bold tracking-tight text-fg">模型路由与本地网关</h1>
           <p className="mt-1 text-xs text-muted">
             客户端只认识虚拟模型 ID（如 ft-auto / ft-free）；网关把它映射到真实上游模型并在响应中还原别名。普通模式按供应商顺序路由，免费模式只在免费模型间自动切换，绝不在未提示的情况下回退到付费模型。
