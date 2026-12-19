@@ -1,6 +1,6 @@
 {
   "name": "@freetoken/desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Ftoken Desktop — 免费大模型额度情报、CC Switch 配置管理、本地智能路由网关",
   "author": "Ftoken",

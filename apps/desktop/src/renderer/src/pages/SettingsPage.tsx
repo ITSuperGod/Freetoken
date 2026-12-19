@@ -367,7 +367,7 @@ export function SettingsPage() {
               从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次，发现新版本会弹窗提示，下载后运行安装包即可覆盖升级。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.2.0'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.3.0'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -494,7 +494,7 @@ export function SettingsPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-faint">
               <span>
-                Ftoken v{info?.version ?? '0.2.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
+                Ftoken v{info?.version ?? '0.3.0'} · {info?.platform ?? 'win32'} · {info?.isPackaged ? '安装版' : '开发模式'}
               </span>
               <Button variant="ghost" size="sm" onClick={() => void api.app.openExternal('https://opencode.ai/docs/config/')}>
                 <ExternalLink className="h-3 w-3" /> OpenCode 配置文档

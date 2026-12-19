@@ -172,11 +172,11 @@ php backend/tests/run.php
 - **免费模式报 `free_exhausted`**：所有免费模型都在冷却或额度耗尽，免费模式不会回退到付费模型；等待重置或到「模型路由 → 目标运行状态」手动重置 / 修正额度，或切到普通模式。
 - **客户端配置被手动改过**：在「客户端配置」页重新预览并写入即可，旧文件仍保留在 `.freetoken-*.bak` 备份中。
 - **应用图标**：桌面端侧边栏、窗口、安装包与快捷方式均使用 Ftoken 标志；构建资源为 `apps/desktop/build/icon.ico` / `icon.png`，替换后重新打包即可。
-- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.2.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
+- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.3.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
 
 ## 发布新版本
 
-1. 修改 `apps/desktop/package.json` 的 `version`（例如 `0.2.0`），提交并推送代码。
+1. 修改 `apps/desktop/package.json` 的 `version`（例如 `0.3.0`），提交并推送代码。
 2. 打包 Windows 安装包：`pnpm --filter @freetoken/desktop package:win`，产物在 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
 3. 在 GitHub 仓库 `ITSuperGod/Freetoken` 创建 Release，tag 填 `v<version>`，上传安装包并填写更新说明。
 4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示下载。
