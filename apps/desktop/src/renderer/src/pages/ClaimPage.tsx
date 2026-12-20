@@ -47,7 +47,9 @@ import {
   type PlatformClaimGuide,
 } from '@shared/claim-guides';
 import { formatRelativeTime } from '@/lib/format';
+import { claimList, claimSorts, matchesClaim, type ClaimSort } from '@/lib/claim-list';
 import {
+  intelScore,
   formatQuota,
   offerKindLabel,
   offerStatusInfo,
@@ -145,6 +147,10 @@ export function ClaimPage() {
   const offers: Offer[] = snapshot?.offers ?? [];
 
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<ClaimSort>('recommended');
+  const [scope, setScope] = useState('all');
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { listRef.current?.scrollTo(0, 0); }, [search, sort, scope]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedPlatformSlug, setSelectedPlatformSlug] = useState<string | null>(null);
   const [showAllPlatforms, setShowAllPlatforms] = useState(false);
@@ -179,7 +185,7 @@ export function ClaimPage() {
     if (restoreTriedRef.current || sessionPending || !boundsReady) return;
     restoreTriedRef.current = true;
     if (session) return;
-    if (focusOfferId !== null || claimAutoStart || autoStartRef.current) return;
+    if (focusOfferId !== null || gotoRequest || claimAutoStart || autoStartRef.current || starting) return;
     void api.claim
       .restore(boundsRef.current)
       .then((info) => {
@@ -198,6 +204,7 @@ export function ClaimPage() {
     if (!session?.id || intelPending) return;
     if (syncedSessionRef.current === session.id) return;
     syncedSessionRef.current = session.id;
+    if (focusOfferId !== null || gotoRequest || autoStartRef.current) return;
     if (session.offerId != null && offers.some((o) => o.id === session.offerId)) {
       setSelectedId(session.offerId);
       setSelectedPlatformSlug(null);
@@ -206,14 +213,6 @@ export function ClaimPage() {
       return;
     }
     if (session.providerSlug) {
-      const fallback = offers.find((o) => o.provider_slug === session.providerSlug);
-      if (fallback) {
-        setSelectedId(fallback.id);
-        setSelectedPlatformSlug(null);
-        setPlaybookIndex(0);
-        setManualOpen(false);
-        return;
-      }
       if (providers.some((p) => p.slug === session.providerSlug)) {
         setSelectedId(null);
         setSelectedPlatformSlug(session.providerSlug);
@@ -236,11 +235,11 @@ export function ClaimPage() {
 
   // 默认选中第一个可领取活动
   useEffect(() => {
-    if (selectedId === null && selectedPlatformSlug === null && offers.length > 0) {
-      const first = offers.find((o) => o.claim_playbooks.length > 0 && o.status !== 'expired') ?? offers[0];
+    if (!sessionPending && !session && focusOfferId === null && !gotoRequest && selectedId === null && selectedPlatformSlug === null && offers.length > 0) {
+      const first = claimList(offers, providers, '', 'recommended')[0];
       if (first) setSelectedId(first.id);
     }
-  }, [offers, selectedId, selectedPlatformSlug]);
+  }, [offers, providers, selectedId, selectedPlatformSlug, sessionPending, session, focusOfferId, gotoRequest]);
 
   // 没有活动时，默认选中有「注册送免费额度 / 免费层」指引的平台，右侧直接给出登录与配置步骤
   const recommendedDefaultSlug = useMemo(() => {
@@ -351,21 +350,7 @@ export function ClaimPage() {
     setReportNote('');
   }, [session?.id]);
 
-  const filteredOffers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return offers
-      .filter((o) => {
-        if (!q) return true;
-        const name = providerDisplayName(o, providers).toLowerCase();
-        return [o.title, name, o.provider_slug ?? '', ...o.free_models].join(' ').toLowerCase().includes(q);
-      })
-      .sort((a, b) => {
-        const pa = a.claim_playbooks.length > 0 ? 0 : 1;
-        const pb = b.claim_playbooks.length > 0 ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        return (b.id ?? 0) - (a.id ?? 0);
-      });
-  }, [offers, providers, search]);
+  const filteredOffers = useMemo(() => claimList(offers, providers, search, sort), [offers, providers, search, sort]);
 
   const platforms: PlatformEntry[] = useMemo(() => {
     const withOffer = new Map<string, number>();
@@ -394,26 +379,21 @@ export function ClaimPage() {
       .map((provider) => ({ provider, guide: getPlatformClaimGuide(provider) }))
       .filter(({ provider, guide }) => {
         if (!q) return true;
-        const haystack = [
-          provider.name,
-          provider.slug,
-          provider.name_en ?? '',
+        return matchesClaim(q, provider, [
           guide.badge ?? '',
           guide.summary,
           ...guide.steps,
           ...guide.suggestedModels,
-        ]
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(q);
+        ]);
       })
       .sort((a, b) => {
+        if (sort === 'name') return a.provider.name.localeCompare(b.provider.name, 'zh-CN');
         const oa = order.get(a.provider.slug) ?? 999;
         const ob = order.get(b.provider.slug) ?? 999;
         if (oa !== ob) return oa - ob;
         return a.provider.name.localeCompare(b.provider.name);
       });
-    if (q) return entries;
+    if (q || scope === 'platforms' || sort === 'name') return entries;
     const featured = entries.filter((e) => e.guide.featured);
     if (showAllPlatforms) {
       const featuredEntries = entries.filter((e) => e.guide.featured);
@@ -421,7 +401,7 @@ export function ClaimPage() {
       return [...featuredEntries, ...rest];
     }
     return featured.length > 0 ? featured : entries.slice(0, 14);
-  }, [providers, search, showAllPlatforms]);
+  }, [providers, search, showAllPlatforms, scope, sort]);
 
   const startSession = async (input: {
     offerId: number | null;
@@ -515,7 +495,7 @@ export function ClaimPage() {
       toast.warn('没有可打开的地址', '该平台未登记控制台或官网链接，请到「手动打开平台」中输入网址');
       return;
     }
-    const sameSession = !!session && session.providerSlug === provider.slug;
+    const sameSession = !!session && session.offerId == null && session.providerSlug === provider.slug;
     if (sameSession) {
       try {
         await api.claim.goto(guideUrl);
@@ -572,15 +552,10 @@ export function ClaimPage() {
 
   // 从情报页「一键开始领取」跳转过来时，自动打开平台登录页
   useEffect(() => {
-    if (!autoStartRef.current || intelPending || sessionPending || !selectedOffer) return;
+    if (!autoStartRef.current || !boundsReady || intelPending || sessionPending || !selectedOffer || gotoRequest) return;
     autoStartRef.current = false;
-    const alreadyOpen =
-      !!session &&
-      (session.offerId === selectedOffer.id ||
-        (session.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
-    if (alreadyOpen) return;
     openSelected(!!activePlaybook);
-  }, [intelPending, sessionPending, selectedOffer, session, activePlaybook]);
+  }, [boundsReady, intelPending, sessionPending, selectedOffer, session, activePlaybook, gotoRequest]);
 
   const runPlaybook = async () => {
     if (!activePlaybook || !session) return;
@@ -712,6 +687,7 @@ export function ClaimPage() {
   const goAddress = async () => {
     const raw = address.trim();
     if (!raw) return;
+    addressEditingRef.current = false;
     if (!session) {
       await startSession({
         offerId: selectedOffer?.id ?? null,
@@ -733,7 +709,7 @@ export function ClaimPage() {
 
   // 站内链接/情报原文等一键跳转请求：在内嵌浏览器中打开（跨平台时切换独立会话）
   useEffect(() => {
-    if (!gotoRequest) return;
+    if (!gotoRequest || sessionPending || intelPending || !boundsReady || useUiStore.getState().claimGotoRequest !== gotoRequest) return;
     clearClaimGoto();
     const req = gotoRequest;
     const offer = req.offerId != null ? offers.find((o) => o.id === req.offerId) ?? null : null;
@@ -754,7 +730,7 @@ export function ClaimPage() {
     const sameSession =
       !!session &&
       (session.providerSlug ?? 'web') === providerSlug &&
-      (req.offerId == null || session.offerId === req.offerId || session.offerId == null);
+      (req.offerId == null || session.offerId === req.offerId);
     if (sameSession) {
       void api.claim.goto(req.url).catch((err) => {
         toast.error('打开链接失败', err instanceof Error ? err.message : String(err));
@@ -769,7 +745,7 @@ export function ClaimPage() {
       playbook: null,
       ...offerMeta(offer, provider),
     });
-  }, [gotoRequest]);
+  }, [gotoRequest, sessionPending, intelPending, boundsReady]);
 
   // 当前平台 slug 与已保存密钥记录（优先使用当前选中的活动/平台指引，其次已打开的会话平台）
   const sessionPlatformSlug =
@@ -1029,8 +1005,7 @@ export function ClaimPage() {
   const canRunOnSession =
     hasSession &&
     !!selectedOffer &&
-    (session?.offerId === selectedOffer.id ||
-      (session?.providerSlug != null && session.providerSlug === selectedOffer.provider_slug));
+    session?.offerId === selectedOffer.id;
   const hasStructuredPlaybook = (activePlaybook?.steps.length ?? 0) > 0;
   const isGuideOnly = !!activePlaybook && !hasStructuredPlaybook && playbookSteps.length > 0;
   const selectedPlatformSessionOpen =
@@ -1415,7 +1390,7 @@ export function ClaimPage() {
               <KeyRound className="h-3.5 w-3.5 text-accent" /> 登录领取
             </h2>
             <div className="flex items-center gap-1">
-              <Badge variant="outline">{offers.length} 个活动</Badge>
+              <Badge variant="outline">{filteredOffers.length} 活动 · {guidePlatforms.length} 平台</Badge>
               <button
                 type="button"
                 onClick={toggleClaimSide}
@@ -1431,14 +1406,27 @@ export function ClaimPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索平台或活动…"
+              type="search"
+              aria-label="搜索平台、活动、模型或域名"
+              placeholder="搜索平台、活动、模型或域名"
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && search.trim()) listRef.current?.querySelector<HTMLButtonElement>('button[data-result]')?.click();
+              }}
               className="h-8 pl-7 text-xs"
             />
           </div>
+          <div className="flex gap-1.5">
+            <Select aria-label="搜索范围" className="h-8 w-24 text-xs" value={scope} onChange={e => setScope(e.target.value)}>
+              <option value="all">全部</option><option value="offers">仅活动</option><option value="platforms">仅平台</option>
+            </Select>
+            <Select aria-label="列表排序" className="h-8 min-w-0 flex-1 text-xs" value={scope === 'platforms' && sort !== 'name' ? 'recommended' : sort} onChange={e => setSort(e.target.value as ClaimSort)}>
+              {Object.entries(claimSorts).filter(([key]) => scope !== 'platforms' || ['name','recommended'].includes(key)).map(([key,label]) => <option key={key} value={key}>{key === 'recommended' && scope === 'platforms' ? '推荐平台优先' : label}</option>)}
+            </Select>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-2.5 py-2.5">
-          {offers.length > 0 ? (
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5">
+          {scope === 'platforms' ? null : offers.length > 0 ? (
             filteredOffers.length === 0 ? (
               <p className="px-2 py-4 text-center text-xs leading-relaxed text-muted">没有匹配的活动。</p>
             ) : (
@@ -1450,6 +1438,8 @@ export function ClaimPage() {
                   return (
                     <button
                       key={o.id}
+                      data-result="offer"
+                      disabled={starting}
                       type="button"
                       onClick={() => {
                         autoStartRef.current = false;
@@ -1458,6 +1448,10 @@ export function ClaimPage() {
                         setPlaybookIndex(0);
                         setManualOpen(false);
                         setKeyError(null);
+                        const provider = providers.find(p => p.slug === o.provider_slug) ?? null;
+                        const url = o.source_url || provider?.console_url || provider?.website || o.evidence.find(ev => ev.url)?.url;
+                        if (url) openInternalUrl(url, { offerId: o.id, providerSlug: o.provider_slug ?? 'platform', title: o.title });
+                        else toast.warn('未登记活动网址', '请使用手动打开平台');
                       }}
                       className={cn(
                         'w-full rounded-lg border px-2.5 py-2 text-left transition-all',
@@ -1477,6 +1471,7 @@ export function ClaimPage() {
                       <div className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-muted">{o.title}</div>
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-faint">
                         <span className="rounded bg-panel2 px-1 py-0.5">{offerKindLabel(o.kind)}</span>
+                        <span className="text-accent">{intelScore(o).score} 分</span>
                         {playable ? (
                           <span className="inline-flex items-center gap-0.5 text-accent/90">
                             <ListChecks className="h-2.5 w-2.5" /> {o.claim_playbooks.length} 个攻略
@@ -1499,11 +1494,11 @@ export function ClaimPage() {
           )}
 
           {/* 平台登录指引：覆盖注册送免费额度 / 免费层平台 */}
-          <div className="mt-3">
+          <div className="mt-3" hidden={scope === 'offers'}>
             <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted">
                 <Sparkles className="h-3 w-3 text-ok" /> 平台登录指引
-                <span className="font-normal text-faint">注册送额度优先</span>
+                <span className="font-normal text-faint">{sort === 'name' ? '按平台名称' : '注册送额度优先'}</span>
               </span>
               <span className="text-[10px] text-faint">{guidePlatforms.length} 个</span>
             </div>
@@ -1519,6 +1514,8 @@ export function ClaimPage() {
                   return (
                     <button
                       key={provider.slug}
+                      data-result={scope === 'offers' ? undefined : 'platform'}
+                      disabled={starting}
                       type="button"
                       onClick={() => {
                         autoStartRef.current = false;
@@ -1527,6 +1524,7 @@ export function ClaimPage() {
                         setPlaybookIndex(0);
                         setManualOpen(false);
                         setKeyError(null);
+                        void openPlatformGuide(provider, guide);
                       }}
                       className={cn(
                         'w-full rounded-lg border px-2.5 py-1.5 text-left transition-all',
@@ -1732,7 +1730,6 @@ export function ClaimPage() {
               }}
               onBlur={() => {
                 addressEditingRef.current = false;
-                if (!session) setAddress('');
               }}
               placeholder={session ? '输入网址后回车，在当前内嵌浏览器中打开' : '输入网址后回车，在内嵌浏览器中打开'}
               className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-muted outline-none placeholder:text-faint"

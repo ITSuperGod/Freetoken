@@ -14,6 +14,7 @@ import type {
 import type { AppDatabase } from './db';
 import {
   isGuideOnlyPlaybook,
+  claimUrl,
   looksLikeAutoCapturedKey,
   STRICT_API_KEY_RE,
 } from './claim-helpers';
@@ -379,17 +380,11 @@ export class ClaimService {
   async start(input: ClaimStartInput, bounds: Rect, resume?: { url?: string }): Promise<ClaimSessionInfo> {
     const win = this.opts.getWindow();
     if (!win) throw new Error('主窗口不存在');
+    const startUrl = claimUrl(input.startUrl ?? '');
     this.destroyView(false);
     this.win = win;
     this.cancelRequested = false;
 
-    let startUrl = (input.startUrl ?? '').trim();
-    if (!/^https?:\/\//i.test(startUrl)) startUrl = `https://${startUrl}`;
-    try {
-      new URL(startUrl);
-    } catch {
-      throw new Error('平台网址格式不正确');
-    }
     let targetUrl = startUrl;
     if (resume?.url && /^https?:\/\//i.test(resume.url)) {
       try {
@@ -562,8 +557,8 @@ export class ClaimService {
       }
       return { action: 'deny' };
     });
-    wc.on('will-navigate', (event, url) => {
-      if (!/^https?:\/\//i.test(url)) event.preventDefault();
+    wc.on('will-navigate', (event) => {
+      if (!/^https?:\/\//i.test(event.url)) event.preventDefault();
     });
     wc.on('dom-ready', () => {
       void this.installSwipeSupport();
@@ -572,7 +567,8 @@ export class ClaimService {
     });
 
     void wc.loadURL(targetUrl).catch((err) => {
-      if (this.state) {
+      if (this.view === view && this.state && err?.code !== 'ERR_ABORTED') {
+        this.state.loading = false;
         this.log('warn', `加载页面失败：${err instanceof Error ? err.message : String(err)}`);
         this.emit();
       }
@@ -743,19 +739,7 @@ export class ClaimService {
   async goto(rawUrl: string): Promise<void> {
     const wc = this.view?.webContents;
     if (!wc || !this.state) throw new Error('请先打开平台页面');
-    let url = String(rawUrl ?? '').trim();
-    if (!url) throw new Error('请输入网址');
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      throw new Error('网址格式不正确');
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error('只能打开 http/https 链接');
-    }
-    const target = parsed.toString();
+    const target = claimUrl(rawUrl);
     this.state.url = target;
     this.state.loading = true;
     this.persistSession();
@@ -764,11 +748,13 @@ export class ClaimService {
     try {
       await wc.loadURL(target);
     } catch (err) {
+      if (wc !== this.view?.webContents || (err as NodeJS.ErrnoException)?.code === 'ERR_ABORTED') return;
       if (this.state) {
         this.state.loading = false;
         this.log('warn', `加载页面失败：${err instanceof Error ? err.message : String(err)}`);
         this.emit();
       }
+      throw new Error('网页加载失败，请检查网址和网络后重试', { cause: err });
     }
   }
 

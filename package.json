@@ -1,7 +1,7 @@
 {
   "name": "freetoken",
   "private": true,
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Ftoken — 免费大模型额度情报 + CC Switch 配置管理 + 本地网关桌面端",
   "packageManager": "pnpm@12.11.2",
   "scripts": {

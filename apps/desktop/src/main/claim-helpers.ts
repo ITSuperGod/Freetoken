@@ -26,3 +26,13 @@ export function looksLikeAutoCapturedKey(value: string): boolean {
   if (!/^[A-Za-z0-9._~+/=-]+$/.test(v)) return false;
   return true;
 }
+export function claimUrl(raw: string): string {
+  const value = raw.trim();
+  if (!value) throw new Error('请输入网址');
+  const withPort = /^[\w.-]+:\d+(?:[/?#]|$)/.test(value);
+  if (!withPort && /^[a-z][a-z0-9+.-]*:/i.test(value) && !/^https?:\/\//i.test(value)) throw new Error('只能打开 http/https 链接');
+  const target = URL.parse(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+  if (!target || target.username || target.password) throw new Error('网址格式不正确');
+  return target.href;
+}
+
