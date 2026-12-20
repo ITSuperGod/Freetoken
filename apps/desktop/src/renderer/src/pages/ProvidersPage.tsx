@@ -129,6 +129,7 @@ interface ProviderDraft {
   clearKey: boolean;
   enabled: boolean;
   notes: string;
+  limits?: ProviderConfig['limits'];
   headersText: string;
   models: ModelDraft[];
   priority: number;
@@ -199,6 +200,7 @@ function providerToDraft(p: ProviderConfig): ProviderDraft {
     clearKey: false,
     enabled: p.enabled,
     notes: p.notes ?? '',
+    limits: p.limits,
     headersText: p.headers && Object.keys(p.headers).length > 0 ? JSON.stringify(p.headers, null, 2) : '',
     models: p.models.length > 0 ? p.models.map(modelToDraft) : [emptyModel()],
     priority: p.priority,
@@ -1146,6 +1148,7 @@ function ProviderEditor({
         enabled: draft.enabled,
         headers,
         notes: draft.notes.trim() || undefined,
+        limits: draft.limits,
         createdAt: isEdit ? undefined : new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
@@ -1241,6 +1244,28 @@ function ProviderEditor({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
+          <div className="col-span-full space-y-3 rounded-lg border border-line bg-panel2/40 p-3">
+            <div className="text-xs font-semibold text-fg">上游调用保护 · 本地网关</div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="套餐用途">
+                <Select value={draft.limits?.plan ?? 'api'} onChange={e => patch({ limits: { ...draft.limits, plan: e.target.value as 'api' | 'free' | 'restricted' } })}>
+                  <option value="api">官方 API</option><option value="free">免费额度（标记）</option><option value="restricted">限定用途 · 禁止转发及测试</option>
+                </Select>
+              </Field>
+              <Field label="共享限额组（可选）">
+                <Input placeholder="同一账号填相同组名，勿填密钥" value={draft.limits?.account ?? ''} onChange={e => patch({ limits: { ...draft.limits, account: e.target.value } })} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              {(['concurrency', 'rpm', 'tpm'] as const).map(key => (
+                <Field key={key} label={{ concurrency: '最大并发', rpm: '每分钟请求 RPM', tpm: '每分钟 Token TPM' }[key]}>
+                  <Input type="number" min={1} step={1} placeholder={key === 'concurrency' ? '默认 2' : '按套餐填写'} value={draft.limits?.[key] ?? ''}
+                    onChange={e => patch({ limits: { ...draft.limits, [key]: e.target.value === '' ? undefined : Number(e.target.value) } })} />
+                </Field>
+              ))}
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">默认按供应商共享，同组取最严限额。RPM、TPM 留空不限；TPM 预留输入估算和指定输出上限，完成后按用量校正。超限排队最多 65 秒。套餐标记不会更改模型免费标签。</p>
+          </div>
           <Field label="自定义 Headers（可选，JSON 对象）" hint="会附加到每个上游请求">
             <Textarea
               value={draft.headersText}

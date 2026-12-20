@@ -35,7 +35,16 @@ export interface ModelConfig {
   enabled?: boolean;
 }
 
+export interface UpstreamLimits {
+  account?: string;
+  concurrency?: number;
+  rpm?: number;
+  tpm?: number;
+  plan?: 'api' | 'free' | 'restricted';
+}
+
 export interface ProviderConfig {
+  limits?: UpstreamLimits;
   id: string;
   name: string;
   /** 关联情报平台 slug（可选，用于展示与价格参考） */

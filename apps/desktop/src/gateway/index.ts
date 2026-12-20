@@ -38,6 +38,7 @@ if (!parentPort) {
 }
 
 type ParentMessage =
+  | { type: 'snapshot'; requestId: string }
   | {
       type: 'init';
       token: string;
@@ -85,7 +86,9 @@ function buildPreview(inputModel: string, modeOverride?: RoutingMode) {
   });
   let selectedKey: string | null = null;
   const candidates = res.candidates.map((target) => {
-    const availability = runtime ? runtime.engine.evaluate(target) : { available: true };
+    const availability = target.config.limits?.plan === 'restricted'
+      ? { available: false, reason: 'restricted', until: null }
+      : runtime ? runtime.engine.evaluate(target) : { available: true };
     const key = `${target.providerId}:${target.modelId}`;
     const selected = selectedKey === null && availability.available && target.protocol === 'openai';
     if (selected) selectedKey = key;
@@ -115,6 +118,9 @@ function buildPreview(inputModel: string, modeOverride?: RoutingMode) {
 
 function handleMessage(msg: ParentMessage): void {
   switch (msg.type) {
+    case 'snapshot':
+      reply(msg.requestId, !!runtime, runtime?.runtimeSnapshot());
+      break;
     case 'init': {
       config = msg.config;
       runtime = new GatewayRuntime({
@@ -144,6 +150,7 @@ function handleMessage(msg: ParentMessage): void {
     }
     case 'configure': {
       config = msg.config;
+      runtime?.protection.reconfigure();
       runtime?.emits().emit({ type: 'config-applied', mode: config.mode, providers: config.providers.length, aliases: config.customAliases.length });
       runtime?.emitState(true);
       if (msg.requestId) reply(msg.requestId, true, { mode: config.mode });
@@ -155,6 +162,8 @@ function handleMessage(msg: ParentMessage): void {
         return;
       }
       runtime.engine.reset(msg.key, msg.options ?? {});
+      const provider = config.providers.find(p => msg.key.startsWith(`${p.id}:`));
+      if (provider) runtime.protection.reset(provider);
       runtime.emitState(true);
       if (msg.requestId) reply(msg.requestId, true, runtime.runtimeSnapshot());
       break;
@@ -165,6 +174,7 @@ function handleMessage(msg: ParentMessage): void {
         return;
       }
       runtime.engine.resetAll();
+      runtime.protection.reset();
       runtime.emitState(true);
       if (msg.requestId) reply(msg.requestId, true, runtime.runtimeSnapshot());
       break;

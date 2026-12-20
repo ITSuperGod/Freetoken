@@ -103,6 +103,78 @@ describe('parseOpenAISSE', () => {
   });
 });
 
+describe('upstream protection', () => {
+  const meta = { inbound: 'openai' as const, endpoint: '/v1/chat/completions' };
+  const body = { model: 'auto', messages: [{ role: 'user', content: 'hello' }] };
+  const make = (id: string, limits: ProviderConfig['limits'] = {}) => provider({ id, name: id, limits, models: [{ id }] });
+
+  it.each([401, 403])('stops on HTTP %i without forwarding to another provider', async status => {
+    const { runtime, fetchMock } = setup({ providers: [make('a'), make('b')], mode: 'normal', customAliases: [] });
+    fetchMock.mockResolvedValueOnce(new Response('denied', { status }));
+    expect(await runtime.chatCompletion(body, meta)).toMatchObject({ status, attempts: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    if (status === 401) {
+      expect((await runtime.probe(make('a'), 'a')).status).toBe(401);
+      runtime.protection.reset(make('a'));
+      expect(runtime.runtimeSnapshot().protection[0]?.reason).toBe('');
+    }
+  });
+
+  it('holds a shared slot through stream consumption, removes aborted waiters and resumes FIFO', async () => {
+    const p = make('a', { concurrency: 1, account: 'group' });
+    const { runtime, fetchMock } = setup({ providers: [p], mode: 'normal', customAliases: [] });
+    fetchMock.mockResolvedValueOnce(new Response(sseStream(['[DONE]']))).mockResolvedValueOnce(chatOk('yes', 'a'));
+    const result = await runtime.chatCompletion({ ...body, stream: true }, meta);
+    if (!result.ok) throw new Error(result.message);
+    const c = new AbortController();
+    const cancelled = runtime.chatCompletion(body, { ...meta, signal: c.signal });
+    const pending = runtime.chatCompletion(body, meta);
+    expect(runtime.runtimeSnapshot().protection[0]).toMatchObject({ active: 1, queued: 2 });
+    c.abort();
+    expect((await cancelled).status).toBe(499);
+    expect((await runtime.probe(make('b', { account: 'group' }), 'b')).status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await result.chunks!.next();
+    expect((await pending).ok).toBe(true);
+    expect(runtime.runtimeSnapshot().protection[0]).toMatchObject({ active: 0, queued: 0, rpm: 2 });
+  });
+
+  it('honors RPM and replaces token reservations with usage until the window expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const { runtime, fetchMock } = setup({ providers: [make('a', { rpm: 1, tpm: 500 })], mode: 'normal', customAliases: [] });
+      fetchMock.mockImplementation(() => chatOk('yes', 'a', { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }));
+      expect((await runtime.chatCompletion({ ...body, max_tokens: 600 }, meta)).status).toBe(400);
+      await runtime.chatCompletion(body, meta);
+      const next = runtime.chatCompletion(body, meta);
+      expect(runtime.runtimeSnapshot().protection[0]).toMatchObject({ queued: 1, tpm: 15, waitSeconds: 60 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await next).ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('honors long Retry-After across providers in a group, including after manual reset', async () => {
+    const providers = ['a', 'b'].map(id => make(id, { account: 'shared' }));
+    const { runtime, fetchMock } = setup({ providers, mode: 'normal', customAliases: [] });
+    fetchMock.mockResolvedValueOnce(new Response('slow down', { status: 429, headers: { 'retry-after': '7200' } }));
+    expect((await runtime.chatCompletion(body, meta)).status).toBe(429);
+    runtime.protection.reset();
+    expect((await runtime.probe(providers[1]!, 'b')).status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits attempts, opens the circuit and blocks restricted plans', async () => {
+    const providers = ['a','b','c','d'].map(id => make(id, { account: 'group' }));
+    const { runtime, fetchMock } = setup({ providers, mode: 'normal', customAliases: [] });
+    fetchMock.mockImplementation(() => new Response('unavailable', { status: 503 }));
+    expect(await runtime.chatCompletion(body, meta)).toMatchObject({ attempts: 3, status: 503 });
+    expect((await runtime.probe(providers[3]!, 'd')).status).toBe(429);
+    expect((await runtime.probe(make('x', { plan: 'restricted' }), 'x')).status).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('gateway routing & failover', () => {
   it('rejects missing or wrong token with 401', async () => {
     const { app, fetchMock } = setup({ providers: [], customAliases: [], mode: 'normal' });

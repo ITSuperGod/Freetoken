@@ -33,6 +33,14 @@ describe('ProviderService', () => {
     updatedAt: new Date(0).toISOString(),
   };
 
+  it('persists upstream limits through gateway snapshots and rejects invalid limits', () => {
+    const limits = { account: 'shared', concurrency: 1, rpm: 12, tpm: 3000, plan: 'free' as const };
+    const [p] = providers.save({ ...baseInput, limits });
+    providers.save({ ...baseInput, id: p!.id });
+    expect(providers.gatewaySnapshot('normal').providers[0]?.limits).toEqual(limits);
+    expect(() => providers.save({ ...baseInput, limits: { rpm: -1 } })).toThrow(/正整数/);
+  });
+
   it('validates base URL and API key on create', () => {
     expect(() => providers.save({ ...baseInput, baseUrl: '' })).toThrow(/Base URL/);
     expect(() => providers.save({ ...baseInput, baseUrl: 'not-a-url' })).toThrow(/Base URL/);

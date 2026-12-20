@@ -1,3 +1,5 @@
+import { Protection } from './protection';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   BUILTIN_VIRTUAL_MODELS,
   computeCost,
@@ -237,6 +239,7 @@ export class GatewayRuntime {
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly maxAttempts: number;
+  readonly protection: Protection;
   private readonly requestTimeoutMs: number;
   private readonly stateFlushIntervalMs: number;
   private lastStateFlushAt = 0;
@@ -249,7 +252,8 @@ export class GatewayRuntime {
     this.onEvent = options.onEvent;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.now = options.now ?? Date.now;
-    this.maxAttempts = options.maxAttempts ?? 12;
+    this.maxAttempts = options.maxAttempts ?? 3;
+    this.protection = new Protection(() => this.getConfig().providers, this.now);
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10 * 60_000;
     this.stateFlushIntervalMs = options.stateFlushIntervalMs ?? 400;
     this.engine =
@@ -310,6 +314,7 @@ export class GatewayRuntime {
       targetCount: targetKeys.size,
       targets,
       freeExhausted,
+      protection: this.protection.snapshot(),
     } satisfies GatewayRuntimeSnapshot;
   }
 
@@ -385,6 +390,7 @@ export class GatewayRuntime {
 
   /** 核心：解析模型 → 选目标 → 失败切换 → 转发 OpenAI chat/completions。 */
   async chatCompletion(rawBody: Record<string, unknown>, meta: ChatMeta): Promise<ChatOutcome> {
+    const revision = this.protection.revision;
     const config = this.getConfig();
     const mode = config.mode;
     const requestedModel = typeof rawBody.model === 'string' ? rawBody.model : '';
@@ -460,13 +466,22 @@ export class GatewayRuntime {
       };
     }
 
-    const attempts = available.slice(0, Math.max(1, this.maxAttempts));
+    const attempts = available.filter(t => t.config.limits?.plan !== 'restricted');
+    if (!attempts.length) return { ok: false, status: 403, code: 'restricted_plan', message: '限定用途套餐已禁止网关转发', attempts: 0, mode: effectiveMode, headers: {} };
+    let sent = 0;
+    let delayedAfter = 0;
     const attemptErrors: string[] = [];
     let lastErr: ChatErr | null = null;
 
     for (let i = 0; i < attempts.length; i++) {
       const target = attempts[i]!;
-      const attemptNo = i + 1;
+      if (sent >= Math.max(1, this.maxAttempts)) break;
+      const attemptNo = sent + 1;
+      if (sent > delayedAfter && !meta.signal?.aborted) {
+        delayedAfter = sent;
+        await delay(250 * 2 ** Math.min(sent - 1, 4), undefined, { signal: meta.signal }).catch(() => undefined);
+      }
+      if (revision !== this.protection.revision) return { ok: false, status: 409, code: 'config_changed', message: '网关配置已更新，请重新提交请求', attempts: sent, mode: effectiveMode, headers: {} };
       if (meta.signal?.aborted) {
         return {
           ok: false,
@@ -492,6 +507,24 @@ export class GatewayRuntime {
         headers.authorization = `Bearer ${target.config.apiKey}`;
       }
 
+      const slot = await this.protection.acquire(target.config, body, meta.signal);
+      if (!slot.ok) {
+        if (slot.status === 429 && lastErr) continue;
+        const denied: ChatErr = { ok: false, status: slot.status, code: 'upstream_protection', message: slot.message,
+          mode: effectiveMode, attempts: sent, headers: slot.retry ? { 'retry-after': String(slot.retry) } : {} };
+        if (slot.status !== 429) return denied;
+        lastErr = denied;
+        continue;
+      }
+      if (meta.signal?.aborted) {
+        slot.finish(499, 0);
+        return { ok: false, status: 499, code: 'client_closed', message: '客户端已断开', attempts: sent, mode: effectiveMode, headers: {} };
+      }
+      if (!this.engine.evaluate(target).available) {
+        slot.finish(499, 0);
+        return { ok: false, status: 429, code: 'target_unavailable', message: '等待期间模型已不可用，请查看目标运行状态', attempts: sent, mode: effectiveMode, headers: {} };
+      }
+      sent++;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(new Error('upstream_timeout')), this.requestTimeoutMs);
       const onClientAbort = () => controller.abort(new Error('client_closed'));
@@ -507,6 +540,7 @@ export class GatewayRuntime {
           signal: controller.signal,
         });
       } catch (err) {
+        slot.finish(meta.signal?.aborted ? 499 : 502);
         clearTimeout(timeout);
         meta.signal?.removeEventListener('abort', onClientAbort);
         const message = err instanceof Error ? err.message : String(err);
@@ -548,6 +582,7 @@ export class GatewayRuntime {
         meta.signal?.removeEventListener('abort', onClientAbort);
         const message = extractErrorMessage(text) || `HTTP ${res.status}`;
         const retryAfterMs = parseRetryAfterMs(res.headers);
+        slot.finish(res.status, undefined, retryAfterMs);
         const state = this.engine.recordFailure(target, {
           status: res.status,
           message,
@@ -583,10 +618,10 @@ export class GatewayRuntime {
         this.emits().emit({
           type: 'log',
           level: 'warn',
-          message: `failover ${targetKey(target)} HTTP ${res.status}: ${message}`,
+          message: `upstream ${targetKey(target)} HTTP ${res.status}: ${message}`,
           at: this.now(),
         });
-        if (retryable) continue;
+        if (retryable && res.status !== 403 && res.status !== 401) continue;
         return lastErr;
       }
 
@@ -598,7 +633,9 @@ export class GatewayRuntime {
         let json: Record<string, unknown>;
         try {
           json = (await res.json()) as Record<string, unknown>;
+          if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('invalid upstream object');
         } catch (err) {
+          slot.finish(502);
           clearTimeout(timeout);
           meta.signal?.removeEventListener('abort', onClientAbort);
           const message = err instanceof Error ? err.message : String(err);
@@ -630,6 +667,7 @@ export class GatewayRuntime {
           estimated = true;
         }
         json.model = canonicalModel;
+        slot.finish(200, usage.totalTokens);
         const latencyMs = this.now() - startedAt;
         this.engine.recordSuccess(target, {
           usageTokens: usage.totalTokens,
@@ -665,6 +703,7 @@ export class GatewayRuntime {
       // 流式：上游已接受请求，开始向下游透传并统计 usage
       const upstreamBody = res.body;
       if (!upstreamBody) {
+        slot.finish(502);
         clearTimeout(timeout);
         meta.signal?.removeEventListener('abort', onClientAbort);
         this.engine.recordFailure(target, { status: 502, message: 'empty stream body' });
@@ -733,6 +772,7 @@ export class GatewayRuntime {
           usageBox.finished = true;
 
           const failedMidStream = !completedNormally && !abortedByClient && !sawChunk;
+          slot.finish(abortedByClient ? 499 : completedNormally ? 200 : 502, usage.totalTokens);
           if (failedMidStream) {
             engine.recordFailure(target, { status: 502, message: 'stream interrupted before first chunk' });
           } else {
@@ -769,6 +809,7 @@ export class GatewayRuntime {
       };
     }
 
+    if (!sent && lastErr) return lastErr;
     const message =
       attemptErrors.length > 0
         ? `所有候选模型均失败（尝试 ${attemptErrors.length} 个）：${attemptErrors.join('；')}`
@@ -778,7 +819,7 @@ export class GatewayRuntime {
       status: lastErr?.status ?? 502,
       code: 'all_targets_failed',
       message,
-      attempts: attempts.length,
+      attempts: sent,
       mode: effectiveMode,
       headers: lastErr?.headers ?? {},
     };
@@ -787,6 +828,9 @@ export class GatewayRuntime {
   /** 供「测试连接」使用的探测请求（不消耗路由引擎状态之外的内容）。 */
   async probe(provider: ProviderConfig, modelId: string, signal?: AbortSignal): Promise<{ ok: boolean; status: number; latencyMs: number; message: string }> {
     const startedAt = this.now();
+    const body = { model: modelId, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false };
+    const slot = await this.protection.acquire(provider, body, signal, true);
+    if (!slot.ok) return { ok: false, status: slot.status, message: slot.message, latencyMs: 0 };
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 45_000);
     const onAbort = () => controller.abort();
@@ -799,15 +843,11 @@ export class GatewayRuntime {
           'content-type': 'application/json',
           authorization: `Bearer ${provider.apiKey}`,
         },
-        body: JSON.stringify({
-          model: modelId,
-          messages: [{ role: 'user', content: 'ping' }],
-          max_tokens: 1,
-          stream: false,
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       const text = (await res.text()).slice(0, 1000);
+      slot.finish(res.status, undefined, parseRetryAfterMs(res.headers));
       const latencyMs = this.now() - startedAt;
       if (res.ok) return { ok: true, status: res.status, latencyMs, message: '连接成功' };
       return { ok: false, status: res.status, latencyMs, message: extractErrorMessage(text) || `HTTP ${res.status}` };
@@ -815,6 +855,7 @@ export class GatewayRuntime {
       const latencyMs = this.now() - startedAt;
       return { ok: false, status: 0, latencyMs, message: err instanceof Error ? err.message : String(err) };
     } finally {
+      slot.finish(signal?.aborted ? 499 : 502);
       clearTimeout(timeout);
       signal?.removeEventListener('abort', onAbort);
     }

@@ -91,6 +91,15 @@ export class ProviderService {
     const existing = input.id ? this.get(input.id, true) : null;
     const id = existing?.id ?? `p_${crypto.randomBytes(4).toString('hex')}`;
     const cleaned = cleanProvider(input, id);
+    const limits = input.limits ?? existing?.limits;
+    if (limits) {
+      const { concurrency, rpm, tpm, plan } = limits;
+      for (const n of [concurrency, rpm, tpm]) {
+        if (n !== undefined && (!Number.isSafeInteger(n) || n < 1)) throw new Error('调用限额应为正整数或留空');
+      }
+      if (plan && !['api', 'free', 'restricted'].includes(plan)) throw new Error('未知套餐类型');
+      cleaned.limits = { account: limits.account?.trim(), concurrency, rpm, tpm, plan };
+    }
     if (!cleaned.baseUrl) throw new Error('请填写 API Base URL');
     try {
       new URL(cleaned.baseUrl);

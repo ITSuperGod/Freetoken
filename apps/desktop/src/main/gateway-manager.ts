@@ -85,7 +85,8 @@ export class GatewayManager {
     return { ...this.status };
   }
 
-  getState(): GatewayRuntimeSnapshot {
+  async getState(): Promise<GatewayRuntimeSnapshot> {
+    if (this.child && this.status.running) return this.request<GatewayRuntimeSnapshot>({ type: 'snapshot' }).catch(() => this.cachedState);
     return this.cachedState;
   }
 

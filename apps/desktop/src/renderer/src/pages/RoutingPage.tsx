@@ -381,6 +381,23 @@ export function RoutingPage() {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader><CardTitle>上游调用保护</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          <p className="text-muted">在供应商编辑页设置限额。以下按共享组显示近 60 秒请求与 Token（含预留），并发占用持续到响应结束。</p>
+          {!runtime?.protection?.length && <p className="text-faint">网关首次调用后显示统计。</p>}
+          {runtime?.protection?.map(s => (
+            <div key={s.providerIds.join(':')} className="flex flex-wrap items-center gap-3 rounded-lg bg-panel2 px-3 py-2 tabular-nums">
+              <strong className="mr-auto">{s.providerIds.map(providerName).join(' / ')}</strong>
+              <span>并发 {s.active}/{s.concurrency}</span><span>RPM {s.rpm}/{s.rpmLimit ?? '∞'}</span><span>TPM {s.tpm.toLocaleString()}/{s.tpmLimit?.toLocaleString() ?? '∞'}</span>
+              <span>排队 {s.queued}</span>
+              {s.reason && <Badge variant="warn">{s.reason}</Badge>}
+              {s.waitSeconds > 0 ? <span>预计等待 {s.waitSeconds} 秒</span> : s.queued > 0 && <span>等待请求完成</span>}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
       {/* 目标运行状态 */}
       <Card>
         <CardHeader>
@@ -393,7 +410,7 @@ export function RoutingPage() {
               冷却、失败计数、凭据失效与免费额度账本持久化在本地数据库；重启应用后仍然生效，可在此查看原因并手动重置。
             </p>
           </div>
-          <Button variant="ghost" size="sm" loading={resetAll.isPending} disabled={targets.length === 0} onClick={() => resetAll.mutate()}>
+          <Button variant="ghost" size="sm" loading={resetAll.isPending} disabled={!targets.length && !runtime?.protection?.length} onClick={() => resetAll.mutate()}>
             <RotateCcw className="h-3.5 w-3.5" /> 全部重置
           </Button>
         </CardHeader>

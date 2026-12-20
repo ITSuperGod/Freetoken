@@ -81,6 +81,18 @@ export interface TargetRuntimeState {
 export type RuntimeStateMap = Record<string, TargetRuntimeState>;
 
 export interface GatewayRuntimeSnapshot {
+  protection?: Array<{
+    providerIds: string[];
+    active: number;
+    queued: number;
+    rpm: number;
+    tpm: number;
+    concurrency: number;
+    rpmLimit?: number;
+    tpmLimit?: number;
+    waitSeconds: number;
+    reason: string;
+  }>;
   updatedAt: number;
   mode: RoutingMode;
   targetCount: number;
