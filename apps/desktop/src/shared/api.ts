@@ -55,6 +55,10 @@ export interface UpdateReleaseInfo {
   prerelease: boolean;
   assets: UpdateAsset[];
   recommendedAsset: UpdateAsset | null;
+  /** 文件级差异更新清单资源（Ftoken-app-<version>.json），旧 Release 可能没有 */
+  deltaManifestAsset?: UpdateAsset | null;
+  /** 文件级差异更新文件包资源（Ftoken-app-<version>.bin.gz），旧 Release 可能没有 */
+  deltaBundleAsset?: UpdateAsset | null;
   /** 优先使用匹配当前平台的安装包下载地址，没有时回退到 Release 页面 */
   downloadUrl: string;
 }
@@ -71,13 +75,31 @@ export interface UpdateCheckResult {
   releasesUrl: string;
 }
 
-export type UpdateDownloadPhase = 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error';
+export type UpdateDownloadPhase = 'idle' | 'preparing' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error';
 
-/** 软件内热更新：安装包下载、校验与安装进度 */
+/** 文件级差异更新或完整安装包更新 */
+export type UpdateDownloadMode = 'delta' | 'installer';
+
+/** 实际下载渠道：镜像加速站或 GitHub 直连 */
+export type UpdateDownloadSource = 'mirror' | 'github';
+
+/** 软件内热更新：差异文件 / 安装包下载、校验与安装进度 */
 export interface UpdateDownloadState {
   phase: UpdateDownloadPhase;
   version: string | null;
   assetName: string | null;
+  /** 本次更新采用的方式：仅替换变更文件（delta）或完整安装包（installer） */
+  mode: UpdateDownloadMode | null;
+  /** 差异更新中需要新增 / 替换的文件数 */
+  changedFiles: number;
+  /** 差异更新中需要删除的旧文件数 */
+  removedFiles: number;
+  /** 新版本应用文件总数 */
+  totalFiles: number;
+  /** 相比下载完整安装包节省的字节数 */
+  savedBytes: number;
+  /** 成功获取更新资源的渠道 */
+  source: UpdateDownloadSource | null;
   receivedBytes: number;
   totalBytes: number;
   /** 0–100；总大小未知时为 null */

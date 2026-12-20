@@ -12,7 +12,7 @@ function clampPercent(value: number | null | undefined): number {
   return Math.max(0, Math.min(100, value));
 }
 
-/** 新版本弹窗：展示更新说明，并支持应用内下载、校验、自动重启安装（热更新）。 */
+/** 新版本弹窗：展示更新说明，并支持文件级差异更新 / 安装包应用内下载、校验、自动重启安装。 */
 export function UpdateDialog() {
   const qc = useQueryClient();
   const open = useUiStore((s) => s.updateDialogOpen);
@@ -36,7 +36,11 @@ export function UpdateDialog() {
   const phase: UpdateDownloadPhase = active?.phase ?? 'idle';
   const percent = clampPercent(active?.percent);
   const canHotUpdate = download?.canInstall === true && !!asset && /\.exe$/i.test(asset.name);
-  const busy = phase === 'downloading' || phase === 'verifying' || phase === 'installing';
+  const canDelta =
+    download?.canInstall === true && !!release?.deltaManifestAsset && !!release?.deltaBundleAsset;
+  const isDelta = active?.mode === 'delta';
+  const busy =
+    phase === 'preparing' || phase === 'downloading' || phase === 'verifying' || phase === 'installing';
 
   if (!state?.hasUpdate || !release) return null;
 
@@ -98,10 +102,12 @@ export function UpdateDialog() {
         </Button>
       );
     }
-    if (phase === 'downloading' || phase === 'verifying') {
+    if (phase === 'preparing' || phase === 'downloading' || phase === 'verifying') {
       return (
         <>
-          <span className="mr-auto text-[11px] text-faint">下载完成后将自动校验并重启安装</span>
+          <span className="mr-auto text-[11px] text-faint">
+            {isDelta ? '完成后将校验每个文件并自动替换重启' : '下载完成后将自动校验并重启安装'}
+          </span>
           <Button variant="ghost" loading={acting} onClick={() => void cancelDownload()}>
             取消下载
           </Button>
@@ -111,7 +117,8 @@ export function UpdateDialog() {
     if (phase === 'installing') {
       return (
         <span className="mr-auto flex items-center gap-2 text-xs text-slate-500">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" /> 正在重启并安装更新，请稍候…
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />{' '}
+          {isDelta ? '正在替换变更文件并重启应用，请稍候…' : '正在重启并安装更新，请稍候…'}
         </span>
       );
     }
@@ -122,7 +129,7 @@ export function UpdateDialog() {
             稍后安装
           </Button>
           <Button variant="primary" loading={acting} onClick={() => void installReady()}>
-            <RefreshCw className="h-3.5 w-3.5" /> 重启并安装
+            <RefreshCw className="h-3.5 w-3.5" /> {isDelta ? '重启并应用更新' : '重启并安装'}
           </Button>
         </>
       );
@@ -158,7 +165,7 @@ export function UpdateDialog() {
         </Button>
         {canHotUpdate ? (
           <Button variant="primary" loading={acting} onClick={() => void startUpdate()}>
-            <Download className="h-3.5 w-3.5" /> 立即更新
+            <Download className="h-3.5 w-3.5" /> {canDelta ? '立即差异更新' : '立即更新'}
           </Button>
         ) : (
           <Button variant="primary" onClick={() => void openUrl(release.downloadUrl)}>
@@ -221,26 +228,56 @@ export function UpdateDialog() {
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-ok" />
               )}
-              <span className="truncate">{asset ? asset.name : 'GitHub Release 下载'}</span>
+              <span className="truncate">
+                {isDelta
+                  ? active?.assetName ?? 'Ftoken 差异更新文件包'
+                  : asset
+                    ? asset.name
+                    : 'GitHub Release 下载'}
+              </span>
             </div>
-            {canHotUpdate ? <Badge variant="accent">应用内更新</Badge> : null}
+            <div className="flex items-center gap-1.5">
+              {active?.source ? (
+                <Badge variant="muted">{active.source === 'mirror' ? '镜像加速' : 'GitHub 直连'}</Badge>
+              ) : null}
+              {canHotUpdate ? (
+                <Badge variant="accent">{canDelta && (isDelta || phase === 'idle') ? '文件级差异更新' : '应用内更新'}</Badge>
+              ) : null}
+            </div>
           </div>
 
           {phase === 'idle' ? (
             <div className="mt-1.5 text-[11px] leading-relaxed text-faint">
-              {canHotUpdate
-                ? `应用内直接下载并校验安装包（${asset && asset.size > 0 ? `约 ${formatBytes(asset.size)}` : '大小以 Release 为准'}），完成后自动重启并覆盖安装；本地配置与数据会保留，无需手动打开浏览器。`
-                : asset
-                  ? '当前环境不支持应用内自动更新；将在系统浏览器中打开下载链接，安装新版本会保留本地配置与数据。'
-                  : '该版本未提供安装包资源；将在系统浏览器中打开 GitHub Release 页面。'}
+              {canHotUpdate && canDelta
+                ? `采用文件级差异热更新：只对比并下载发生变化的文件（${asset && asset.size > 0 ? `完整安装包约 ${formatBytes(asset.size)}` : '远小于完整安装包'}），下载优先走镜像加速站并自动回退 GitHub 直连；逐文件校验 SHA-256 后替换并重启，本地配置与数据会保留。`
+                : canHotUpdate
+                  ? `应用内直接下载并校验安装包（${asset && asset.size > 0 ? `约 ${formatBytes(asset.size)}` : '大小以 Release 为准'}），下载优先走镜像加速站并自动回退 GitHub 直连，完成后自动重启并覆盖安装；本地配置与数据会保留。`
+                  : asset
+                    ? '当前环境不支持应用内自动更新；将在系统浏览器中打开下载链接，安装新版本会保留本地配置与数据。'
+                    : '该版本未提供安装包资源；将在系统浏览器中打开 GitHub Release 页面。'}
+            </div>
+          ) : null}
+
+          {phase === 'preparing' && active ? (
+            <div className="mt-2.5 space-y-1.5">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full w-1/2 animate-pulse rounded-full bg-blue-600" />
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                <Loader2 className="h-3 w-3 animate-spin text-accent" /> 正在获取差异清单并对比本地文件，计算需要下载的变更文件…
+              </div>
             </div>
           ) : null}
 
           {phase === 'downloading' && active ? (
             <div className="mt-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-3 text-[11px]">
-                <span className="font-medium text-slate-700">正在下载安装包…</span>
-                <span className="font-mono text-blue-700">{active.percent !== null ? `${percent.toFixed(0)}%` : formatBytes(active.receivedBytes)}</span>
+                <span className="font-medium text-slate-700">
+                  {isDelta ? '正在下载差异文件…' : '正在下载安装包…'}
+                </span>
+                <span className="font-mono text-blue-700">
+                  {active.percent !== null ? `${percent.toFixed(0)}%` : formatBytes(active.receivedBytes)}
+                </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
@@ -253,7 +290,11 @@ export function UpdateDialog() {
                   {formatBytes(active.receivedBytes)}
                   {active.totalBytes > 0 ? ` / ${formatBytes(active.totalBytes)}` : ''}
                 </span>
-                <span>下载完成后将自动校验 SHA-256 并重启安装</span>
+                <span>
+                  {isDelta
+                    ? `变更 ${active.changedFiles} / ${active.totalFiles} 个文件${active.savedBytes > 0 ? ` · 比完整安装包少下载 ${formatBytes(active.savedBytes)}` : ''}`
+                    : '下载完成后将自动校验 SHA-256 并重启安装'}
+                </span>
               </div>
             </div>
           ) : null}
@@ -264,20 +305,25 @@ export function UpdateDialog() {
                 <div className="h-full w-full animate-pulse rounded-full bg-blue-600" />
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                <Loader2 className="h-3 w-3 animate-spin text-accent" /> 正在校验安装包大小与 SHA-256…
+                <Loader2 className="h-3 w-3 animate-spin text-accent" />{' '}
+                {isDelta ? '正在校验差异文件大小与 SHA-256…' : '正在校验安装包大小与 SHA-256…'}
               </div>
             </div>
           ) : null}
 
           {phase === 'ready' ? (
             <div className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
-              安装包已下载并通过校验，即将重启并自动安装 v{release.version}。
+              {isDelta && active
+                ? `差异文件已下载并通过校验：将替换 ${active.changedFiles} 个变更文件${active.removedFiles > 0 ? `、清理 ${active.removedFiles} 个旧文件` : ''}，重启后进入 v${release.version}。`
+                : `安装包已下载并通过校验，即将重启并自动安装 v${release.version}。`}
             </div>
           ) : null}
 
           {phase === 'installing' ? (
             <div className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
-              应用即将关闭并静默安装 v{release.version}，安装完成后会自动重新打开；本地配置与数据会保留。
+              {isDelta
+                ? `正在替换 v${release.version} 的变更文件并重启应用；本地配置与数据会保留。`
+                : `应用即将关闭并静默安装 v${release.version}，安装完成后会自动重新打开；本地配置与数据会保留。`}
             </div>
           ) : null}
 

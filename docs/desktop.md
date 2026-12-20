@@ -23,9 +23,10 @@ docs                部署与使用文档
 
 - Node.js 22+（开发使用 24）
 - pnpm 12（仓库根目录 `packageManager` 已固定）
-- Windows 打包需要能下载 Electron 与 NSIS 二进制；国内网络可设置镜像：
+- Windows 打包需要能下载 Electron 与 NSIS 二进制；`package:win` 脚本默认使用 npmmirror 镜像，外部已设置环境变量时尊重外部配置：
 
 ```powershell
+# 默认已内置，无需手动设置；如需覆盖：
 $env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
 $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'
 ```
@@ -37,10 +38,10 @@ pnpm build          # 构建主进程 / preload / 渲染进程 / 网关到 apps/
 pnpm typecheck      # 全 workspace 类型检查
 pnpm test           # core / gateway / desktop 单元测试
 pnpm lint           # ESLint
-pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/desktop/release
+pnpm --filter @freetoken/desktop package:win   # 构建并生成安装包与差异更新资源到 apps/desktop/release
 ```
 
-> 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，产物 `Ftoken-Setup-<version>-x64.exe`。应用图标使用 `apps/desktop/build/icon.ico` 与 `icon.png`（由设计标志生成），未配置代码签名。
+> 打包配置位于 `apps/desktop/electron-builder.yml`：x64 NSIS 安装包，`asar: false`（使 `resources/app` 成为可按文件替换的真实目录）。产物包括 `Ftoken-Setup-<version>-x64.exe`、`Ftoken-app-<version>.json`（差异清单）与 `Ftoken-app-<version>.bin.gz`（按文件独立 gzip 分块的差异文件包）。应用图标使用 `apps/desktop/build/icon.ico` 与 `icon.png`（由设计标志生成），未配置代码签名。
 
 情报服务地址由客户端内置写死（`apps/desktop/src/shared/config.ts`），不是用户配置项，也不在界面中展示；后端仅管理员可通过独立后台（密码登录）访问。后端不可达时情报、路由、客户端配置仍可离线使用。
 
@@ -134,14 +135,16 @@ pnpm --filter @freetoken/desktop package:win   # 生成 NSIS 安装包到 apps/d
 
 - 情报服务：内置地址展示、测试连接、立即同步、同步间隔。
 - 本地网关：监听端口（1024–65535）、Token 显示/复制/重新生成、开机自动启动、保存并重启网关。
-- 版本管理与更新：展示当前版本，自动或手动从 GitHub Releases（`ITSuperGod/Freetoken`）检查新版本；发现新版本时弹出更新说明，可在应用内直接下载、校验并自动重启安装。
+- 版本管理与更新：展示当前版本，自动或手动从 GitHub Releases（`ITSuperGod/Freetoken`）检查新版本；发现新版本时弹出更新说明，安装版 Windows 可应用内文件级差异更新（只下载并替换变更文件）并自动重启，同时保留完整安装包兜底。
 - 数据目录与客户端配置路径、快速开始指引、安全说明。
 
 ### 版本管理与更新提示
 
 - 更新信息来自 GitHub Releases API（`https://api.github.com/repos/ITSuperGod/Freetoken/releases`），应用启动约 2 秒后自动检查一次，此后每 6 小时检查一次；可在「设置 → 版本管理与更新」关闭自动检查或手动点击「检查更新」。
 - 版本比较使用语义化版本（支持 `v0.2.0` / `0.2.0` 等 tag，忽略草稿和无法解析的标签，优先正式版）。当 GitHub 上最新 Release 版本高于当前应用版本时，会在应用内弹窗提示，展示版本号、发布时间、更新说明与推荐安装包信息。
-- 弹窗与设置页提供「立即更新」按钮：应用内直接流式下载推荐安装包到 `%APPDATA%\Ftoken\updates`，显示下载进度，校验文件大小与 GitHub Release 提供的 SHA-256 摘要后，自动退出应用并静默运行 NSIS 安装器（`/S --updated --force-run`），安装完成后自动重新拉起新版本；本地配置与数据库会保留，无需手动打开浏览器。
+- 弹窗与设置页提供「立即差异更新 / 立即更新」按钮：新版本 Release 带 `Ftoken-app-<version>.json` 与 `Ftoken-app-<version>.bin.gz` 且当前 `resources/app` 为真实目录时，先下载并校验差异清单（大小 + SHA-256），对比本地文件找出新增 / 变更 / 需删除的文件，然后通过 HTTP Range 仅下载变更文件的 gzip 分块（服务器忽略 Range 返回 200 时自动改为一次下载完整差异文件包），逐文件校验大小与 SHA-256 并暂存；点击安装后在 `%APPDATA%\Ftoken\updates` 内备份受影响文件、替换变更文件并清理旧文件，任何一步失败自动回滚，成功后重启应用进入新版本，本地配置与数据库会保留。
+- 若差异清单一律不可用（无差异资源、`app.asar` 旧安装、本地目录不可写等）或差异下载 / 校验失败（用户主动取消除外），会自动回退到完整安装包：流式下载推荐 NSIS 安装包到 `%APPDATA%\Ftoken\updates`，校验大小与 GitHub Release 提供的 SHA-256 摘要后，自动退出应用并静默运行 NSIS 安装器（`/S --updated --force-run`），安装完成后自动重新拉起新版本。v0.4.1 及更早版本仅识别完整安装包，因此升级到 v0.5.0 需要一次完整安装包更新，之后即可享受文件级差异更新。
+- 所有更新资源（差异清单、差异文件包、完整安装包）下载均优先走镜像加速站（默认 `https://gh-proxy.com/`、`https://ghfast.top/`），某个镜像失败、超时或返回内容校验不通过时自动尝试下一个镜像，最后回退 GitHub 直连；可用环境变量 `FTOKEN_UPDATE_MIRRORS` 覆盖镜像前缀列表（逗号分隔，设为 `off` 表示仅 GitHub 直连）。
 - 下载过程中可取消并回到待更新状态；校验失败、网络错误或安装启动失败会显示可读错误并支持重试，同时保留「查看 Release 页面 / 手动下载」入口。开发模式或非 Windows 环境不支持静默覆盖安装，仍回退为浏览器下载。
 - 同一版本在一次应用运行期间只自动弹窗一次；关闭弹窗后可通过侧边栏底部「发现新版本」提示或设置页再次打开，侧边栏会同步展示下载进度 / 待安装 / 安装中状态。
 - 检查结果会缓存 10 分钟并持久化最近一次成功结果；GitHub 不可达、请求超时或匿名 API 频率受限时只显示可读错误，不影响情报、领取、网关等其它功能。可通过环境变量 `GITHUB_TOKEN` 提高 GitHub API 请求限额。
@@ -170,7 +173,7 @@ php backend/tests/run.php
 
 - core：路由引擎、虚拟模型解析、情报 schema、客户端配置构建、用量聚合等。
 - gateway：OpenAI / Anthropic / Responses 协议与 SSE 翻译、重试切换、免费模式不回退付费、响应头与别名还原。
-- desktop：设置、密钥存储、供应商 CRUD、平台密钥保存/余额查询/一键导入、客户端配置写入/备份/回滚、用量统计、情报同步/离线队列、版本比较与 GitHub Release 更新检查等主进程服务（使用临时 sql.js 数据库与模拟 fetch）。
+- desktop：设置、密钥存储、供应商 CRUD、平台密钥保存/余额查询/一键导入、客户端配置写入/备份/回滚、用量统计、情报同步/离线队列、版本比较与 GitHub Release 更新检查、镜像回退、差异清单校验 / 分块下载 / 应用与回滚等主进程服务（使用临时 sql.js 数据库与模拟 fetch）。
 
 ## 常见问题
 
@@ -179,11 +182,16 @@ php backend/tests/run.php
 - **免费模式报 `free_exhausted`**：所有免费模型都在冷却或额度耗尽，免费模式不会回退到付费模型；等待重置或到「模型路由 → 目标运行状态」手动重置 / 修正额度，或切到普通模式。
 - **客户端配置被手动改过**：在「客户端配置」页重新预览并写入即可，旧文件仍保留在 `.freetoken-*.bak` 备份中。
 - **应用图标**：桌面端侧边栏、窗口、安装包与快捷方式均使用 Ftoken 标志；构建资源为 `apps/desktop/build/icon.ico` / `icon.png`，替换后重新打包即可。
-- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.4.0`）并上传 `Ftoken-Setup-<version>-x64.exe` 安装包，新版本才会推送给旧版本客户端。
+- **检查更新失败 / 提示暂无 Release**：检查网络能否访问 GitHub API；公开仓库需先在 GitHub 创建 Release（tag 使用语义化版本，例如 `v0.5.0`）并上传 `Ftoken-Setup-<version>-x64.exe`、`Ftoken-app-<version>.json` 与 `Ftoken-app-<version>.bin.gz`，新版本才会推送给旧版本客户端。
+- **镜像不可用或下载较慢**：默认镜像站为第三方 GitHub 文件代理，可能偶发不可用；客户端会自动切换下一个镜像并回退 GitHub 直连。如需强制直连可设置 `FTOKEN_UPDATE_MIRRORS=off`。
+- **应用窗口 / 进程意外退出**：主进程会把启动、单实例、退出原因与未捕获异常写入 `%APPDATA%\Ftoken\logs\main.log`（超过 512 KB 自动轮转为 `main.log.1`）；渲染进程崩溃会自动重载界面，未捕获异常会记录日志并尽量保持应用运行。若仍出现退出，可把该日志用于定位。注意：同一时间只允许运行一个 Ftoken 实例，再次启动只会聚焦已有窗口。
 
 ## 发布新版本
 
-1. 修改根目录与 `apps/desktop/package.json` 的 `version`（例如 `0.4.0`），提交并推送代码。
-2. 打包 Windows 安装包：`pnpm --filter @freetoken/desktop package:win`，产物在 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
-3. 在 GitHub 仓库 `ITSuperGod/Freetoken` 创建 Release，tag 填 `v<version>`，上传安装包并填写更新说明。
-4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示，点击「立即更新」即可在应用内完成热更新。
+1. 修改根目录与 `apps/desktop/package.json` 的 `version`（例如 `0.5.0`），提交并推送代码。
+2. 打包：`pnpm --filter @freetoken/desktop package:win`（自动启用镜像），在 `apps/desktop/release/` 生成：
+   - `Ftoken-Setup-<version>-x64.exe`
+   - `Ftoken-app-<version>.json`
+   - `Ftoken-app-<version>.bin.gz`
+3. 在 GitHub 仓库 `ITSuperGod/Freetoken` 创建新 Release（不要覆盖旧 Release 资产），tag 填 `v<version>`，上传以上三个文件并填写更新说明。
+4. 旧版本客户端会在下次启动或打开「设置 → 检查更新」时发现该 Release 并弹窗提示：v0.5.0 起点击「立即差异更新」仅下载发生变化的文件并替换重启；首次从 v0.4.1 及更早版本升级时自动使用完整安装包，升级到 v0.5.0 后后续版本即可使用文件级差异更新。

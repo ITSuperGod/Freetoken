@@ -16,7 +16,8 @@ extraResources:
   - from: build/icon.ico
     to: icon.ico
 
-asar: true
+# 关闭 asar，使 resources/app 成为可直接按文件替换的目录，支持文件级差异热更新
+asar: false
 npmRebuild: false
 nodeGypRebuild: false
 

@@ -384,10 +384,10 @@ export function SettingsPage() {
               <Sparkles className="h-4 w-4 text-accent" /> 版本管理与更新
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次。发现新版本后可在应用内直接下载、校验并自动重启安装，无需手动打开浏览器。
+              从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次。新版本优先使用文件级差异热更新：只下载并替换变更文件，下载优先走镜像加速站并自动回退 GitHub 直连，校验后自动重启生效。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.4.0'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.5.0'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -410,9 +410,12 @@ export function SettingsPage() {
             <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
                     发现新版本 <span className="font-mono text-blue-700">v{updateState.latest.version}</span>
                     <Badge variant="accent">可更新</Badge>
+                    {updateState.latest.deltaManifestAsset && updateState.latest.deltaBundleAsset ? (
+                      <Badge variant="muted">文件级差异更新 · 镜像加速</Badge>
+                    ) : null}
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500">
                     发布于 {formatDateTime(updateState.latest.publishedAt)}
@@ -459,7 +462,7 @@ export function SettingsPage() {
             <div>
               <div className="text-xs font-medium text-fg">自动检查更新并在发现新版本时弹窗提示</div>
               <div className="mt-0.5 text-[11px] text-muted">
-                关闭后仅保留手动「检查更新」；修改后请点击右上角「保存设置」生效。安装版 Windows 可一键热更新，本地配置和数据会保留。
+                关闭后仅保留手动「检查更新」；修改后请点击右上角「保存设置」生效。安装版 Windows 支持文件级差异热更新（仅替换变更文件，优先镜像加速并自动回退直连），本地配置和数据会保留。
               </div>
             </div>
             <Switch

@@ -1,6 +1,6 @@
 {
   "name": "@freetoken/desktop",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "Ftoken Desktop — 免费大模型额度情报、CC Switch 配置管理、本地智能路由网关",
   "author": "Ftoken",
@@ -11,7 +11,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
-    "package:win": "electron-vite build && electron-builder --win --x64"
+    "package:win": "node scripts/package-win.mjs",
+    "generate:delta": "node scripts/generate-delta.mjs"
   },
   "dependencies": {
     "jsonc-parser": "^3.3.1",

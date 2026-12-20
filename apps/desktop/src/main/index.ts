@@ -36,10 +36,48 @@ let mainWindow: BrowserWindow | null = null;
 let cleanup: (() => void) | null = null;
 let pendingInstaller: string | null = null;
 
+const logDir = path.join(userDataDir, 'logs');
+const logFile = path.join(logDir, 'main.log');
+
+/** 记录主进程生命周期与异常日志，便于排查“进程突然关闭”等问题。 */
+function writeMainLog(message: unknown): void {
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+    try {
+      if (fs.statSync(logFile).size > 512 * 1024) {
+        fs.renameSync(logFile, `${logFile}.1`);
+      }
+    } catch {
+      // 日志文件不存在或轮转失败时忽略
+    }
+    const detail = message instanceof Error ? (message.stack ?? message.message) : String(message);
+    fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${detail}\n`, 'utf8');
+  } catch {
+    // 日志写入失败不影响应用运行
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  writeMainLog(`[uncaughtException] ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+  console.error('[main] uncaughtException:', err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  writeMainLog(`[unhandledRejection] ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
+  console.error('[main] unhandledRejection:', reason);
+});
+
+app.on('child-process-gone', (_event, details) => {
+  if (details.type === 'Utility' && /gateway/i.test(details.serviceName ?? '')) return;
+  writeMainLog(`[child-process-gone] type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`);
+});
+
 if (!app.requestSingleInstanceLock()) {
+  writeMainLog('[main] another instance is already running, quitting this instance');
   app.quit();
 } else {
   app.on('second-instance', () => {
+    writeMainLog('[main] second-instance activated, focusing existing window');
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
@@ -51,6 +89,7 @@ if (!app.requestSingleInstanceLock()) {
     .whenReady()
     .then(bootstrap)
     .catch((err) => {
+      writeMainLog(`[main] bootstrap failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
       console.error('[main] bootstrap failed:', err);
       app.quit();
     });
@@ -191,10 +230,18 @@ async function bootstrap(): Promise<void> {
     isPackaged: app.isPackaged,
     platform: process.platform,
     updatesDir: path.join(userDataDir, 'updates'),
+    appDir: app.getAppPath(),
     onUpdate: (result) => broadcast('app:update', { type: 'update', result }),
     onDownload: (state) => broadcast('app:update', { type: 'download', state }),
-    onInstall: (filePath) => {
-      pendingInstaller = filePath;
+    onInstall: (request, version) => {
+      writeMainLog(`[update] installing ${request.kind} v${version}`);
+      if (request.kind === 'installer') {
+        pendingInstaller = request.filePath;
+        app.quit();
+        return;
+      }
+      // 差异文件已经替换完成，直接重启进入新版本
+      app.relaunch();
       app.quit();
     },
   });
@@ -242,6 +289,7 @@ async function bootstrap(): Promise<void> {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    writeMainLog('[main] before-quit: flushing data and shutting down');
     const finish = (): void => {
       try {
         cleanup?.();
@@ -307,7 +355,13 @@ function createWindow(claim: ClaimService): void {
 
   const reapply = (): void => {
     // 等待窗口自身完成布局后重新贴合嵌入式浏览器
-    setTimeout(() => claim.reapplyBounds(), 60);
+    setTimeout(() => {
+      try {
+        claim.reapplyBounds();
+      } catch (err) {
+        writeMainLog(`[claim] reapplyBounds failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }, 60);
   };
   win.on('resize', reapply);
   win.on('maximize', reapply);
@@ -335,6 +389,24 @@ function createWindow(claim: ClaimService): void {
     }
   });
 
+  win.webContents.on('render-process-gone', (_event, details) => {
+    writeMainLog(`[main] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`);
+    // 渲染进程意外崩溃时自动恢复界面，而不是留下空白窗口或直接退出
+    if (details.reason !== 'clean-exit' && !win.isDestroyed()) {
+      try {
+        win.webContents.reload();
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (isMainFrame && errorCode !== -3) {
+      writeMainLog(`[main] renderer failed to load ${validatedURL}: ${errorCode} ${errorDescription}`);
+    }
+  });
+
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
@@ -348,5 +420,6 @@ function createWindow(claim: ClaimService): void {
 }
 
 app.on('window-all-closed', () => {
+  writeMainLog('[main] window-all-closed: quitting application');
   app.quit();
 });

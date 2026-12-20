@@ -16,15 +16,19 @@ pnpm typecheck
 pnpm lint
 ```
 
-Windows 打包：
+Windows 打包（默认自动使用 npmmirror 镜像下载 Electron 与 NSIS 二进制，外部已设置环境变量时尊重外部配置）：
 
 ```powershell
-$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
-$env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'
 pnpm --filter @freetoken/desktop package:win
 ```
 
-安装包输出到 `apps/desktop/release/Ftoken-Setup-<version>-x64.exe`。
+输出到 `apps/desktop/release/`：
+
+- `Ftoken-Setup-<version>-x64.exe`：NSIS 完整安装包（旧版本迁移 / 兜底）。
+- `Ftoken-app-<version>.json`：文件级差异更新清单。
+- `Ftoken-app-<version>.bin.gz`：按文件独立 gzip 分块的差异文件包（支持 HTTP Range 只下载变更文件）。
+
+应用内更新下载默认优先走 `https://gh-proxy.com/`、`https://ghfast.top/` 镜像加速，失败或校验不通过自动回退 GitHub 直连；可用环境变量 `FTOKEN_UPDATE_MIRRORS` 覆盖（逗号分隔，设为 `off` 表示仅直连）。
 
 ## 核心能力
 
@@ -33,7 +37,7 @@ pnpm --filter @freetoken/desktop package:win
 - **客户端配置**：一键为 OpenCode / Claude Code / Codex CLI 写入本地网关配置（自动备份、差异预览、可一键移除）。
 - **本地网关**：`127.0.0.1:18610`，虚拟模型 ID（`ft-auto` / `ft-free` / `ft-normal` / `ft-fast` / `ft-smart` / `ft-reasoning` / `ft-x-*`），OpenAI Chat、Anthropic Messages、Responses 入站兼容；普通模式按供应商顺序，免费模式只在免费模型间自动切换，全部不可用时返回 429，绝不静默回退付费。
 - **用量统计**：tokens / 费用 / 请求次数折线图与柱状图、按供应商与模型聚合、最近请求记录。
-- **版本管理与更新提示**：从 GitHub Releases 自动检查新版本，发现新版本时弹窗提示，提供安装包 / Release 页面下载入口；可在设置中关闭自动检查或手动检查。
+- **版本管理与文件级热更新**：从 GitHub Releases 自动检查新版本；安装版 Windows 支持应用内文件级差异更新，只对比本地 `resources/app` 并按文件下载变更分块、逐文件校验 SHA-256 后替换并自动重启（失败自动回退完整安装包）；下载优先镜像加速并自动回退 GitHub 直连，可在设置中关闭自动检查或手动检查。
 - **PHP 情报后端**：零依赖纯 PHP 程序，数据全部保存在 `data/*.json` 文件里，不需要 Composer / MySQL / Redis / Supervisor / Node；只需一个 `DEEPSEEK_API_KEY`（DeepSeek Search / Fetch / JSON Output），宝塔上只需 PHP + Nginx + 一条每 10 分钟计划任务。
 
 ## 数据与安全

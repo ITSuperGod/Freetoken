@@ -73,30 +73,39 @@ export function Sidebar() {
     hasUpdate && downloadState && updateState.latest && downloadState.version === updateState.latest.version
       ? downloadState
       : null;
+  const isDeltaDownload = activeDownload?.mode === 'delta';
   const updateBadge =
-    activeDownload?.phase === 'downloading'
-      ? `${Math.round(activeDownload.percent ?? 0)}%`
-      : activeDownload?.phase === 'verifying'
-        ? '校验中'
-        : activeDownload?.phase === 'ready'
-          ? '待安装'
-          : activeDownload?.phase === 'installing'
-            ? '安装中'
-            : activeDownload?.phase === 'error'
-              ? '失败'
-              : '更新';
+    activeDownload?.phase === 'preparing'
+      ? '对比中'
+      : activeDownload?.phase === 'downloading'
+        ? `${Math.round(activeDownload.percent ?? 0)}%`
+        : activeDownload?.phase === 'verifying'
+          ? '校验中'
+          : activeDownload?.phase === 'ready'
+            ? '待安装'
+            : activeDownload?.phase === 'installing'
+              ? isDeltaDownload
+                ? '替换中'
+                : '安装中'
+              : activeDownload?.phase === 'error'
+                ? '失败'
+                : '更新';
   const updateLabel =
-    activeDownload?.phase === 'downloading'
-      ? `正在下载更新 v${updateState?.latest?.version ?? ''} ${Math.round(activeDownload.percent ?? 0)}%`
-      : activeDownload?.phase === 'verifying'
-        ? `正在校验更新包 v${updateState?.latest?.version ?? ''}`
-        : activeDownload?.phase === 'ready'
-          ? `更新 v${updateState?.latest?.version ?? ''} 已就绪`
-          : activeDownload?.phase === 'installing'
-            ? '正在安装更新…'
-            : activeDownload?.phase === 'error'
-              ? '更新失败，点击重试'
-              : `发现新版本 v${updateState?.latest?.version ?? ''}`;
+    activeDownload?.phase === 'preparing'
+      ? `正在计算差异更新 v${updateState?.latest?.version ?? ''}…`
+      : activeDownload?.phase === 'downloading'
+        ? `${isDeltaDownload ? '正在下载差异文件' : '正在下载更新'} v${updateState?.latest?.version ?? ''} ${Math.round(activeDownload.percent ?? 0)}%`
+        : activeDownload?.phase === 'verifying'
+          ? `${isDeltaDownload ? '正在校验差异文件' : '正在校验更新包'} v${updateState?.latest?.version ?? ''}`
+          : activeDownload?.phase === 'ready'
+            ? `${isDeltaDownload ? '差异更新' : '更新'} v${updateState?.latest?.version ?? ''} 已就绪`
+            : activeDownload?.phase === 'installing'
+              ? isDeltaDownload
+                ? '正在替换更新文件…'
+                : '正在安装更新…'
+              : activeDownload?.phase === 'error'
+                ? '更新失败，点击重试'
+                : `发现新版本 v${updateState?.latest?.version ?? ''}`;
 
   return (
     <aside className="flex h-full w-[220px] shrink-0 flex-col border-r border-line bg-white">
@@ -192,7 +201,7 @@ export function Sidebar() {
             <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">{updateBadge}</span>
           </button>
         ) : null}
-        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.4.0'} · 本地数据</div>
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.5.0'} · 本地数据</div>
       </div>
     </aside>
   );
