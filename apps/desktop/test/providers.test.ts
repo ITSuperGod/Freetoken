@@ -82,6 +82,38 @@ describe('ProviderService', () => {
     expect(providers.get(created.id)?.hasApiKey).toBe(false);
   });
 
+  it('persists updated free flags and tags when editing an existing provider', () => {
+    const created = providers.save(baseInput as never)[0]!;
+    const updatedModels = created.models.map((m) =>
+      m.id === 'deepseek-reasoner'
+        ? { ...m, free: false, tags: ['fast', 'free'] }
+        : { ...m, free: true, tags: ['smart'] },
+    );
+    const list = providers.save({ ...created, id: created.id, name: 'DeepSeek 2', models: updatedModels, apiKey: undefined } as never);
+    const updated = list.find((p) => p.id === created.id)!;
+    expect(updated.name).toBe('DeepSeek 2');
+    expect(updated.models.find((m) => m.id === 'deepseek-reasoner')?.free).toBe(false);
+    expect(updated.models.find((m) => m.id === 'deepseek-reasoner')?.tags).toEqual(['fast']);
+    expect(updated.models.find((m) => m.id === 'deepseek-chat')?.free).toBe(true);
+    expect(updated.models.find((m) => m.id === 'deepseek-chat')?.tags).toEqual(['smart', 'free']);
+    expect(providers.get(created.id)?.models.find((m) => m.id === 'deepseek-chat')?.free).toBe(true);
+    expect(providers.get(created.id)?.models.find((m) => m.id === 'deepseek-reasoner')?.tags).toEqual(['fast']);
+  });
+
+  it('normalizes stale free tags so unchecking free survives any save path', () => {
+    const created = providers.save(baseInput as never)[0]!;
+    const stale = created.models.map((m) =>
+      m.id === 'deepseek-reasoner'
+        ? { ...m, free: false, tags: ['free', 'reasoning'] }
+        : { ...m, free: true, tags: ['chat'] },
+    );
+    const saved = providers.save({ ...created, models: stale, apiKey: undefined } as never)[0]!;
+    const reasoner = saved.models.find((m) => m.id === 'deepseek-reasoner')!;
+    expect(reasoner.free).toBe(false);
+    expect(reasoner.tags).toEqual(['reasoning']);
+    expect(saved.models.filter((m) => m.free === true).map((m) => m.id)).toEqual(['deepseek-chat']);
+  });
+
   it('removes provider secrets and runtime states', () => {
     const p = providers.save(baseInput as never)[0]!;
     ctx.db.run('INSERT INTO runtime_states (key, data, updated_at) VALUES (?, ?, ?)', [`${p.id}:m`, '{}', Date.now()]);

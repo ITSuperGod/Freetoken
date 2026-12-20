@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   CirclePlus,
   Download,
@@ -14,13 +15,26 @@ import {
   PlugZap,
   Plus,
   RefreshCw,
+  Search,
   Server,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { ModelConfig, ModelQuotaConfig, ProviderConfig, ProviderProtocol } from '@freetoken/core';
 import { api, queryKeys } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
+import {
+  defaultProviderExpanded,
+  filterModels,
+  PROVIDER_MODEL_PAGE_SIZE,
+  providerMatchesQuery,
+  serializeModelTags,
+  tagsEditPatch,
+  withFreeFlag,
+  type ModelFilter,
+} from '@/lib/provider-models';
+import { cn } from '@/lib/utils';
 import { toast } from '@/stores/ui';
 import {
   Badge,
@@ -31,6 +45,7 @@ import {
   Field,
   Input,
   Label,
+  SegmentedControl,
   Select,
   Switch,
   Textarea,
@@ -53,6 +68,34 @@ const RESET_PERIODS: Array<{ value: NonNullable<ModelQuotaConfig['resetPeriod']>
 ];
 
 const TAG_PRESETS = ['free', 'fast', 'smart', 'reasoning'];
+const EXPANDED_STORAGE_KEY = 'ftoken.providers.expanded.v1';
+
+type ProbeEntry = { ok: boolean; message: string; latencyMs: number } | 'loading';
+type ProbeMap = Record<string, ProbeEntry>;
+
+function loadExpandedMap(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === 'boolean') result[key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function persistExpandedMap(map: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // 存储不可用时不持久化折叠状态
+  }
+}
 
 interface ModelDraft {
   key: string;
@@ -183,7 +226,29 @@ export function ProvidersPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importingOfferId, setImportingOfferId] = useState<number | null>(null);
   const [refreshingModelsId, setRefreshingModelsId] = useState<string | null>(null);
-  const [probes, setProbes] = useState<Record<string, { ok: boolean; message: string; latencyMs: number } | 'loading'>>({});
+  const [probes, setProbes] = useState<ProbeMap>({});
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(loadExpandedMap);
+  const [providerSearch, setProviderSearch] = useState('');
+
+  const isProviderExpanded = (p: ProviderConfig): boolean => expandedMap[p.id] ?? defaultProviderExpanded(p.models.length);
+  const setProviderExpanded = (id: string, value: boolean): void => {
+    setExpandedMap((prev) => {
+      const next = { ...prev, [id]: value };
+      persistExpandedMap(next);
+      return next;
+    });
+  };
+  const setAllExpanded = (value: boolean): void => {
+    const next: Record<string, boolean> = {};
+    for (const p of providers) next[p.id] = value;
+    setExpandedMap(next);
+    persistExpandedMap(next);
+  };
+  const visibleProviders = useMemo(
+    () => providers.filter((p) => providerMatchesQuery(p, providerSearch)),
+    [providers, providerSearch],
+  );
+  const totalModelCount = useMemo(() => providers.reduce((sum, p) => sum + p.models.length, 0), [providers]);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: queryKeys.providers });
@@ -387,13 +452,44 @@ export function ProvidersPage() {
                 notes: '',
                 headersText: '',
                 priority: Math.max(0, ...providers.map((p) => p.priority)) + 1,
-                models: [emptyModel({ free: true, tags: 'fast' })],
+                models: [emptyModel({ free: true, tags: 'fast, free' })],
               })
             }
           >
             <Plus className="h-3.5 w-3.5" /> 添加供应商
           </Button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+          <Input
+            value={providerSearch}
+            onChange={(e) => setProviderSearch(e.target.value)}
+            placeholder="搜索供应商名称、slug、地址或备注…"
+            className="h-8 pr-8 pl-8 text-xs"
+          />
+          {providerSearch ? (
+            <button
+              type="button"
+              onClick={() => setProviderSearch('')}
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-faint transition hover:bg-panel2 hover:text-fg"
+              title="清除搜索"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+        <Button variant="secondary" size="sm" disabled={providers.length === 0} onClick={() => setAllExpanded(true)}>
+          全部展开
+        </Button>
+        <Button variant="secondary" size="sm" disabled={providers.length === 0} onClick={() => setAllExpanded(false)}>
+          全部收起
+        </Button>
+        <span className="ml-auto text-[11px] text-faint">
+          共 {providers.length} 个供应商 · {totalModelCount} 个模型
+        </span>
       </div>
 
       {isLoading ? (
@@ -428,7 +524,7 @@ export function ProvidersPage() {
                     notes: '',
                     headersText: '',
                     priority: 100,
-                    models: [emptyModel({ free: true, tags: 'fast' })],
+                    models: [emptyModel({ free: true, tags: 'fast, free' })],
                   })
                 }
               >
@@ -437,10 +533,24 @@ export function ProvidersPage() {
             </div>
           }
         />
+      ) : visibleProviders.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-7 w-7" />}
+          title="没有匹配的供应商"
+          description={`没有找到包含「${providerSearch.trim()}」的供应商名称、slug、地址或备注。`}
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setProviderSearch('')}>
+              清除搜索
+            </Button>
+          }
+        />
       ) : (
         <div className="space-y-2.5">
-          {providers.map((p, index) => {
-            const freeCount = p.models.filter((m) => m.free && m.enabled !== false).length;
+          {visibleProviders.map((p) => {
+            const index = providers.findIndex((item) => item.id === p.id);
+            const freeModels = p.models.filter((m) => m.free === true && m.enabled !== false);
+            const freeCount = freeModels.length;
+            const expanded = isProviderExpanded(p);
             return (
               <Card key={p.id} className={p.enabled ? '' : 'opacity-65'}>
                 <div className="flex flex-wrap items-start gap-3 px-4 py-3.5">
@@ -468,9 +578,20 @@ export function ProvidersPage() {
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setProviderExpanded(p.id, !expanded)}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-panel2 hover:text-fg"
+                        title={expanded ? '折叠模型列表，查看下一个供应商' : '展开并搜索该供应商的模型'}
+                        aria-label={expanded ? '折叠供应商' : '展开供应商'}
+                        aria-expanded={expanded}
+                      >
+                        <ChevronRight className={cn('h-4 w-4 transition-transform', expanded && 'rotate-90')} />
+                      </button>
                       <span className="text-[14px] font-semibold tracking-tight text-fg">{p.name}</span>
                       <Badge variant={p.protocol === 'openai' ? 'accent' : 'warn'}>{p.protocol}</Badge>
                       {p.enabled ? <Badge variant="ok">已启用</Badge> : <Badge variant="muted">已停用</Badge>}
+                      <Badge variant="outline">{p.models.length} 个模型</Badge>
                       {freeCount > 0 ? <Badge variant="violet">{freeCount} 个免费模型</Badge> : null}
                       <span className="text-[11px] text-faint">优先级 {p.priority}</span>
                     </div>
@@ -489,69 +610,26 @@ export function ProvidersPage() {
                       {p.slug ? <span className="text-faint">slug: {p.slug}</span> : null}
                     </div>
 
-                    {/* 模型列表 */}
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {p.models.length === 0 ? (
-                        <span className="text-[11.5px] text-faint">尚未登记模型 —— 点击编辑添加，或点右侧刷新按钮自动获取模型 ID 后才能被路由</span>
-                      ) : (
-                        p.models.map((m) => {
-                          const probeState = probes[`${p.id}:${m.id}`];
-                          const isFree = m.free === true;
-                          return (
-                            <div
-                              key={m.id}
-                              className={[
-                                'group inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px]',
-                                m.enabled === false
-                                  ? 'border-line bg-panel2/40 text-faint line-through'
-                                  : isFree
-                                    ? 'border-accent/30 bg-accent/8 text-fg'
-                                    : 'border-line bg-slate-50 text-fg/90',
-                              ].join(' ')}
-                            >
-                              <span className="font-mono text-[11px]">{m.id}</span>
-                              {isFree ? <Badge variant="ok" className="px-1 py-0 text-[9.5px]">免费</Badge> : null}
-                              {(m.tags ?? [])
-                                .filter((t) => t !== 'free')
-                                .map((t) => (
-                                  <span key={t} className="rounded bg-panel2 px-1 text-[9.5px] text-muted">
-                                    {t}
-                                  </span>
-                                ))}
-                              {m.inputPer1m != null || m.outputPer1m != null ? (
-                                <span className="text-[10px] text-faint">
-                                  {m.inputPer1m != null ? `${formatMoney(m.inputPer1m, m.currency ?? 'CNY')}/M入` : ''}
-                                  {m.outputPer1m != null ? ` ${formatMoney(m.outputPer1m, m.currency ?? 'CNY')}/M出` : ''}
-                                </span>
-                              ) : null}
-                              {m.quota?.value != null ? (
-                                <span className="text-[10px] text-faint">额度 {m.quota.value} {m.quota.unit}</span>
-                              ) : null}
-                              {probeState && probeState !== 'loading' ? (
-                                probeState.ok ? (
-                                  <span title={`${probeState.message} (${probeState.latencyMs}ms)`}>
-                                    <CheckCircle2 className="h-3 w-3 text-ok" />
-                                  </span>
-                                ) : (
-                                  <span title={probeState.message}>
-                                    <XCircle className="h-3 w-3 text-bad" />
-                                  </span>
-                                )
-                              ) : null}
-                              <button
-                                type="button"
-                                disabled={!p.enabled || probeState === 'loading'}
-                                onClick={() => void probe(p, m.id)}
-                                className="rounded p-0.5 text-faint opacity-0 transition group-hover:opacity-100 hover:text-accent disabled:opacity-30"
-                                title="测试该模型连通性"
-                              >
-                                <PlugZap className={`h-3 w-3 ${probeState === 'loading' ? 'animate-pulse text-accent' : ''}`} />
-                              </button>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
+                    {!expanded ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-faint">
+                          模型 {p.models.length} 个 · 免费 {freeCount} 个
+                        </span>
+                        {freeModels.slice(0, 6).map((m) => (
+                          <span
+                            key={m.id}
+                            className="max-w-[260px] truncate rounded border border-accent/25 bg-accent/8 px-1.5 py-0.5 font-mono text-[10.5px] text-fg"
+                            title={m.id}
+                          >
+                            {m.id}
+                          </span>
+                        ))}
+                        {freeModels.length > 6 ? <span className="text-faint">+{freeModels.length - 6}</span> : null}
+                        {freeModels.length === 0 ? <span className="text-faint">点击左侧箭头展开搜索并勾选免费模型</span> : null}
+                      </div>
+                    ) : (
+                      <ProviderModelSection provider={p} probes={probes} onProbe={probe} />
+                    )}
                     {p.notes ? <p className="mt-2 text-[11.5px] text-faint">{p.notes}</p> : null}
                   </div>
 
@@ -588,6 +666,7 @@ export function ProvidersPage() {
 
       {editing ? (
         <ProviderEditor
+          key={editing.id ?? 'new'}
           draft={editing}
           onClose={() => setEditing(null)}
           onSaved={(list) => {
@@ -687,6 +766,178 @@ export function ProvidersPage() {
 }
 
 // ============================================================
+// 供应商卡片内嵌模型搜索与分页
+// ============================================================
+
+function ProviderModelSection({
+  provider: p,
+  probes,
+  onProbe,
+}: {
+  provider: ProviderConfig;
+  probes: ProbeMap;
+  onProbe: (p: ProviderConfig, modelId: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [freeOnly, setFreeOnly] = useState(false);
+  const [limit, setLimit] = useState(PROVIDER_MODEL_PAGE_SIZE);
+
+  useEffect(() => {
+    setLimit(PROVIDER_MODEL_PAGE_SIZE);
+  }, [query, freeOnly]);
+
+  const freeTotal = useMemo(() => p.models.filter((m) => m.free === true).length, [p.models]);
+  const filtered = useMemo(
+    () => filterModels(p.models, { query, filter: freeOnly ? 'free' : 'all' }),
+    [p.models, query, freeOnly],
+  );
+  const visible = filtered.slice(0, limit);
+  const hasFilter = query.trim() !== '' || freeOnly;
+
+  if (p.models.length === 0) {
+    return (
+      <div className="mt-2.5 text-[11.5px] text-faint">
+        尚未登记模型 —— 点击编辑添加，或点右侧刷新按钮自动获取模型 ID 后才能被路由
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2.5 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-xs min-w-[200px]">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`搜索 ${p.models.length} 个模型 ID / 标签…`}
+            className="h-7 pr-7 pl-7 text-[11.5px]"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-faint transition hover:bg-panel2 hover:text-fg"
+              title="清除模型搜索"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => setFreeOnly((v) => !v)}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] transition',
+            freeOnly
+              ? 'border-violet-300 bg-violet-50 font-medium text-violet-700'
+              : 'border-line bg-white text-muted hover:border-line2 hover:text-fg',
+          )}
+          title="只显示勾选了「免费」的模型"
+        >
+          仅看免费 · {freeTotal}
+        </button>
+        <span className="text-[10.5px] text-faint">
+          显示 {visible.length} / {filtered.length}
+          {hasFilter ? `（共 ${p.models.length} 个）` : ''}
+        </span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-panel2/30 px-3 py-3 text-[11.5px] text-faint">
+          <span>没有匹配的模型。</span>
+          <button
+            type="button"
+            className="font-medium text-accent transition hover:underline"
+            onClick={() => {
+              setQuery('');
+              setFreeOnly(false);
+            }}
+          >
+            清除筛选
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            {visible.map((m) => {
+              const probeState = probes[`${p.id}:${m.id}`];
+              const isFree = m.free === true;
+              return (
+                <div
+                  key={m.id}
+                  className={[
+                    'group inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px]',
+                    m.enabled === false
+                      ? 'border-line bg-panel2/40 text-faint line-through'
+                      : isFree
+                        ? 'border-accent/30 bg-accent/8 text-fg'
+                        : 'border-line bg-slate-50 text-fg/90',
+                  ].join(' ')}
+                >
+                  <span className="font-mono text-[11px]">{m.id}</span>
+                  {isFree ? <Badge variant="ok" className="px-1 py-0 text-[9.5px]">免费</Badge> : null}
+                  {(m.tags ?? [])
+                    .filter((t) => t !== 'free')
+                    .map((t) => (
+                      <span key={t} className="rounded bg-panel2 px-1 text-[9.5px] text-muted">
+                        {t}
+                      </span>
+                    ))}
+                  {m.inputPer1m != null || m.outputPer1m != null ? (
+                    <span className="text-[10px] text-faint">
+                      {m.inputPer1m != null ? `${formatMoney(m.inputPer1m, m.currency ?? 'CNY')}/M入` : ''}
+                      {m.outputPer1m != null ? ` ${formatMoney(m.outputPer1m, m.currency ?? 'CNY')}/M出` : ''}
+                    </span>
+                  ) : null}
+                  {m.quota?.value != null ? (
+                    <span className="text-[10px] text-faint">额度 {m.quota.value} {m.quota.unit}</span>
+                  ) : null}
+                  {probeState && probeState !== 'loading' ? (
+                    probeState.ok ? (
+                      <span title={`${probeState.message} (${probeState.latencyMs}ms)`}>
+                        <CheckCircle2 className="h-3 w-3 text-ok" />
+                      </span>
+                    ) : (
+                      <span title={probeState.message}>
+                        <XCircle className="h-3 w-3 text-bad" />
+                      </span>
+                    )
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={!p.enabled || probeState === 'loading'}
+                    onClick={() => onProbe(p, m.id)}
+                    className="rounded p-0.5 text-faint opacity-0 transition group-hover:opacity-100 hover:text-accent disabled:opacity-30"
+                    title="测试该模型连通性"
+                  >
+                    <PlugZap className={`h-3 w-3 ${probeState === 'loading' ? 'animate-pulse text-accent' : ''}`} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {filtered.length > visible.length ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setLimit((n) => n + PROVIDER_MODEL_PAGE_SIZE)}>
+                显示更多（还有 {filtered.length - visible.length} 个）
+              </Button>
+              <button
+                type="button"
+                className="text-[11px] text-faint transition hover:text-accent"
+                onClick={() => setLimit(filtered.length)}
+              >
+                显示全部结果
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
 // 供应商编辑对话框
 // ============================================================
 
@@ -704,14 +955,38 @@ function ProviderEditor({
   const [saving, setSaving] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelFetchNote, setModelFetchNote] = useState<string | null>(null);
+  const [modelQuery, setModelQuery] = useState('');
+  const [modelFilter, setModelFilter] = useState<ModelFilter>('all');
+  const [modelLimit, setModelLimit] = useState(PROVIDER_MODEL_PAGE_SIZE);
   const autoFetchTriedRef = useRef(false);
 
   const isEdit = !!draft.id;
+  const freeModelCount = useMemo(() => draft.models.filter((m) => m.free).length, [draft.models]);
+  const enabledModelCount = useMemo(() => draft.models.filter((m) => m.enabled).length, [draft.models]);
+  const filteredModels = useMemo(
+    () => filterModels(draft.models, { query: modelQuery, filter: modelFilter }),
+    [draft.models, modelQuery, modelFilter],
+  );
+  const visibleModels = filteredModels.slice(0, modelLimit);
   const patch = (p: Partial<ProviderDraft>) => setDraft((d) => ({ ...d, ...p }));
   const patchModel = (key: string, p: Partial<ModelDraft>) =>
     setDraft((d) => ({ ...d, models: d.models.map((m) => (m.key === key ? { ...m, ...p } : m)) }));
-  const addModel = () => setDraft((d) => ({ ...d, models: [...d.models, emptyModel()] }));
+  const addModel = () => {
+    setModelQuery('');
+    setModelFilter('all');
+    setModelLimit((n) => Math.max(n, draft.models.length + 1));
+    setDraft((d) => ({ ...d, models: [...d.models, emptyModel()] }));
+  };
   const removeModel = (key: string) => setDraft((d) => ({ ...d, models: d.models.filter((m) => m.key !== key) }));
+  const bulkSetFree = (free: boolean) => {
+    const keys = new Set(filteredModels.map((m) => m.key));
+    if (keys.size === 0) return;
+    setDraft((d) => ({
+      ...d,
+      models: d.models.map((m) => (keys.has(m.key) ? { ...m, ...withFreeFlag(free, m.tags) } : m)),
+    }));
+    toast.success(free ? '已标记为免费' : '已取消免费', `已修改 ${keys.size} 个模型，点击「保存修改」后生效`);
+  };
 
   /** 调用平台 /models 接口自动获取模型 ID 并合并到当前草稿。 */
   const autoFetchModels = async (silent = false) => {
@@ -762,6 +1037,11 @@ function ProviderEditor({
         const rows = res.models.filter((id) => !ids.has(id)).map((id) => emptyModel({ id }));
         return { ...d, models: [...baseModels, ...rows] };
       });
+      if (addedCount > 0) {
+        setModelQuery('');
+        setModelFilter('all');
+        setModelLimit(PROVIDER_MODEL_PAGE_SIZE);
+      }
       setError(null);
       setModelFetchNote(`已从接口获取 ${res.models.length} 个模型 ID，新增 ${addedCount} 个，保存后生效`);
       toast.success('已自动获取模型 ID', `获取 ${res.models.length} 个，新增 ${addedCount} 个`);
@@ -785,6 +1065,11 @@ function ProviderEditor({
     void autoFetchModels(true);
     // 仅在打开编辑框时尝试一次
   }, []);
+
+  // 搜索/筛选变化时重置分页窗口
+  useEffect(() => {
+    setModelLimit(PROVIDER_MODEL_PAGE_SIZE);
+  }, [modelQuery, modelFilter]);
 
   const save = async () => {
     setError(null);
@@ -810,12 +1095,8 @@ function ProviderEditor({
     for (const m of draft.models) {
       const id = m.id.trim();
       if (!id) continue;
-      const tags = m.tags
-        .split(/[,，\s]+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
-      const free = m.free || tags.includes('free');
-      if (free && !tags.includes('free')) tags.push('free');
+      const tags = serializeModelTags(m.tags, m.free === true);
+      const free = m.free === true;
       const quota: ModelQuotaConfig | null = m.quotaEnabled
         ? {
             value: parseNum(m.quotaValue),
@@ -868,7 +1149,10 @@ function ProviderEditor({
         createdAt: isEdit ? undefined : new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-      toast.success(isEdit ? '供应商已更新' : '供应商已添加', `${name} · ${models.length} 个模型`);
+      toast.success(
+        isEdit ? '供应商已更新' : '供应商已添加',
+        `${name} · ${models.length} 个模型 · ${models.filter((m) => m.free === true).length} 个免费模型`,
+      );
       onSaved(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -881,7 +1165,7 @@ function ProviderEditor({
     <Dialog
       open={true}
       onClose={onClose}
-      width="max-w-3xl"
+      width="max-w-4xl"
       title={isEdit ? `编辑供应商 · ${initial.name}` : '添加供应商'}
       description="填写平台提供的 OpenAI 兼容接口地址、密钥和模型清单。密钥仅保存在本机，不会上传到情报后端。"
       footer={
@@ -983,7 +1267,11 @@ function ProviderEditor({
         <div>
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="text-xs font-semibold text-fg">模型（{draft.models.length}）</div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-fg">
+                <span>模型（{draft.models.length}）</span>
+                <Badge variant="outline">已启用 {enabledModelCount}</Badge>
+                <Badge variant={freeModelCount > 0 ? 'violet' : 'muted'}>免费 {freeModelCount}</Badge>
+              </div>
               <div className="mt-0.5 text-[11px] text-muted">
                 模型 ID 必须是上游真实 ID；可点击「自动获取模型 ID」调用平台 /models 接口自动填充；免费模式只会路由勾选了「免费」的模型；标签 fast / smart / reasoning 用于 ft-fast / ft-smart / ft-reasoning 虚拟模型。
               </div>
@@ -1009,17 +1297,108 @@ function ProviderEditor({
               {modelFetchNote}
             </div>
           ) : null}
-          <div className="space-y-2">
-            {draft.models.map((m, i) => (
-              <ModelRow
-                key={m.key}
-                index={i}
-                model={m}
-                onChange={(p) => patchModel(m.key, p)}
-                onRemove={() => removeModel(m.key)}
-              />
-            ))}
-          </div>
+
+          {draft.models.length > 0 ? (
+            <div className="mb-2 space-y-2 rounded-lg border border-line bg-panel2/30 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full max-w-xs min-w-[190px] flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+                  <Input
+                    value={modelQuery}
+                    onChange={(e) => setModelQuery(e.target.value)}
+                    placeholder={`搜索 ${draft.models.length} 个模型 ID / 显示名 / 标签…`}
+                    className="h-8 pr-8 pl-8 text-xs"
+                  />
+                  {modelQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setModelQuery('')}
+                      className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-faint transition hover:bg-panel2 hover:text-fg"
+                      title="清除模型搜索"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+                <SegmentedControl
+                  value={modelFilter}
+                  options={[
+                    { value: 'all', label: `全部 ${draft.models.length}` },
+                    { value: 'free', label: `免费 ${freeModelCount}` },
+                    { value: 'enabled', label: `已启用 ${enabledModelCount}` },
+                    { value: 'disabled', label: `已停用 ${draft.models.length - enabledModelCount}` },
+                  ]}
+                  onChange={(value) => setModelFilter(value)}
+                  className="flex-wrap"
+                />
+                <span className="ml-auto text-[11px] text-faint">
+                  筛选结果 {filteredModels.length} / {draft.models.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                <span>批量操作当前结果（{filteredModels.length} 个）：</span>
+                <button
+                  type="button"
+                  disabled={filteredModels.length === 0}
+                  onClick={() => bulkSetFree(true)}
+                  className="rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 font-medium text-violet-700 transition hover:bg-violet-100 disabled:opacity-40"
+                >
+                  设为免费
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredModels.length === 0}
+                  onClick={() => bulkSetFree(false)}
+                  className="rounded-md border border-line bg-white px-2 py-0.5 font-medium text-muted transition hover:border-line2 hover:text-fg disabled:opacity-40"
+                >
+                  取消免费
+                </button>
+                <span className="text-faint">修改后需点击底部「{isEdit ? '保存修改' : '添加供应商'}」才会写入配置</span>
+              </div>
+            </div>
+          ) : null}
+
+          {filteredModels.length === 0 && draft.models.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-panel2/30 px-3 py-4 text-xs text-faint">
+              <span>没有匹配的模型。</span>
+              <button
+                type="button"
+                className="font-medium text-accent transition hover:underline"
+                onClick={() => {
+                  setModelQuery('');
+                  setModelFilter('all');
+                }}
+              >
+                清除搜索与筛选
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-[44vh] space-y-2 overflow-y-auto pr-1">
+              {visibleModels.map((m, i) => (
+                <ModelRow
+                  key={m.key}
+                  index={i}
+                  model={m}
+                  onChange={(p) => patchModel(m.key, p)}
+                  onRemove={() => removeModel(m.key)}
+                />
+              ))}
+              {filteredModels.length > visibleModels.length ? (
+                <div className="flex flex-wrap items-center justify-center gap-2 py-1">
+                  <Button variant="ghost" size="sm" onClick={() => setModelLimit((n) => n + PROVIDER_MODEL_PAGE_SIZE)}>
+                    显示更多（还有 {filteredModels.length - visibleModels.length} 个）
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-[11px] text-faint transition hover:text-accent"
+                    onClick={() => setModelLimit(filteredModels.length)}
+                  >
+                    显示全部结果
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
     </Dialog>
@@ -1057,7 +1436,7 @@ function ModelRow({
         />
         <Input
           value={model.tags}
-          onChange={(e) => onChange({ tags: e.target.value })}
+          onChange={(e) => onChange(tagsEditPatch(e.target.value, model.tags))}
           placeholder="标签：fast, smart"
           className="h-8 w-[142px] font-mono text-[11px]"
           title="逗号分隔：free / fast / smart / reasoning 或自定义标签"
@@ -1066,7 +1445,7 @@ function ModelRow({
           <input
             type="checkbox"
             checked={model.free}
-            onChange={(e) => onChange({ free: e.target.checked })}
+            onChange={(e) => onChange(withFreeFlag(e.target.checked, model.tags))}
             className="accent-[#2563eb]"
           />
           免费

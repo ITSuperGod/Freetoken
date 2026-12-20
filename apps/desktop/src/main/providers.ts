@@ -20,13 +20,18 @@ function cleanProvider(input: ProviderSaveInput, id: string): Omit<ProviderConfi
     const mid = String(m.id ?? '').trim();
     if (!mid || seen.has(mid)) continue;
     seen.add(mid);
+    const free = m.free === true;
+    const tags = Array.isArray(m.tags)
+      ? [...new Set(m.tags.map((t) => (typeof t === 'string' ? t.trim() : '')).filter((t) => t !== '' && t !== 'free'))]
+      : [];
+    if (free) tags.push('free');
     models.push({
       ...m,
       id: mid,
+      free,
       label: m.label?.trim() || undefined,
-      tags: Array.isArray(m.tags)
-        ? [...new Set(m.tags.map((t) => (typeof t === 'string' ? t.trim() : '')).filter((t) => t !== ''))]
-        : [],
+      // 以 free 布尔为唯一事实来源，移除取消免费后残留的 free 标签
+      tags,
       quota: m.quota ?? null,
     });
   }
