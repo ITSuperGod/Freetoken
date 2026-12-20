@@ -27,6 +27,8 @@ import { formatMoney } from '@/lib/format';
 import {
   defaultProviderExpanded,
   filterModels,
+  modelOrigin,
+  origins,
   PROVIDER_MODEL_PAGE_SIZE,
   providerMatchesQuery,
   serializeModelTags,
@@ -783,18 +785,19 @@ function ProviderModelSection({
   const [query, setQuery] = useState('');
   const [freeOnly, setFreeOnly] = useState(false);
   const [limit, setLimit] = useState(PROVIDER_MODEL_PAGE_SIZE);
+  const [origin, setOrigin] = useState('');
 
   useEffect(() => {
     setLimit(PROVIDER_MODEL_PAGE_SIZE);
-  }, [query, freeOnly]);
+  }, [query, freeOnly, origin]);
 
   const freeTotal = useMemo(() => p.models.filter((m) => m.free === true).length, [p.models]);
   const filtered = useMemo(
-    () => filterModels(p.models, { query, filter: freeOnly ? 'free' : 'all' }),
-    [p.models, query, freeOnly],
+    () => filterModels(p.models, { query, filter: freeOnly ? 'free' : 'all', origin }),
+    [p.models, query, freeOnly, origin],
   );
   const visible = filtered.slice(0, limit);
-  const hasFilter = query.trim() !== '' || freeOnly;
+  const hasFilter = query.trim() !== '' || freeOnly || !!origin;
 
   if (p.models.length === 0) {
     return (
@@ -826,6 +829,9 @@ function ProviderModelSection({
             </button>
           ) : null}
         </div>
+        <Select className="h-7 w-28 text-xs" value={origin} onChange={e => setOrigin(e.target.value)} aria-label="模型归属">
+          <option value="">全部归属</option>{origins.map(o => <option key={o}>{o}</option>)}
+        </Select>
         <button
           type="button"
           onClick={() => setFreeOnly((v) => !v)}
@@ -854,6 +860,7 @@ function ProviderModelSection({
             onClick={() => {
               setQuery('');
               setFreeOnly(false);
+              setOrigin('');
             }}
           >
             清除筛选
@@ -877,7 +884,7 @@ function ProviderModelSection({
                         : 'border-line bg-slate-50 text-fg/90',
                   ].join(' ')}
                 >
-                  <span className="font-mono text-[11px]">{m.id}</span>
+                  <span className="font-mono text-[11px]">{m.id}</span><Badge variant="outline">{modelOrigin(m.id)}</Badge>
                   {isFree ? <Badge variant="ok" className="px-1 py-0 text-[9.5px]">免费</Badge> : null}
                   {(m.tags ?? [])
                     .filter((t) => t !== 'free')
@@ -959,6 +966,7 @@ function ProviderEditor({
   const [modelFetchNote, setModelFetchNote] = useState<string | null>(null);
   const [modelQuery, setModelQuery] = useState('');
   const [modelFilter, setModelFilter] = useState<ModelFilter>('all');
+  const [modelOriginFilter, setModelOriginFilter] = useState('');
   const [modelLimit, setModelLimit] = useState(PROVIDER_MODEL_PAGE_SIZE);
   const autoFetchTriedRef = useRef(false);
 
@@ -966,8 +974,8 @@ function ProviderEditor({
   const freeModelCount = useMemo(() => draft.models.filter((m) => m.free).length, [draft.models]);
   const enabledModelCount = useMemo(() => draft.models.filter((m) => m.enabled).length, [draft.models]);
   const filteredModels = useMemo(
-    () => filterModels(draft.models, { query: modelQuery, filter: modelFilter }),
-    [draft.models, modelQuery, modelFilter],
+    () => filterModels(draft.models, { query: modelQuery, filter: modelFilter, origin: modelOriginFilter }),
+    [draft.models, modelQuery, modelFilter, modelOriginFilter],
   );
   const visibleModels = filteredModels.slice(0, modelLimit);
   const patch = (p: Partial<ProviderDraft>) => setDraft((d) => ({ ...d, ...p }));
@@ -976,6 +984,7 @@ function ProviderEditor({
   const addModel = () => {
     setModelQuery('');
     setModelFilter('all');
+    setModelOriginFilter('');
     setModelLimit((n) => Math.max(n, draft.models.length + 1));
     setDraft((d) => ({ ...d, models: [...d.models, emptyModel()] }));
   };
@@ -1042,6 +1051,7 @@ function ProviderEditor({
       if (addedCount > 0) {
         setModelQuery('');
         setModelFilter('all');
+        setModelOriginFilter('');
         setModelLimit(PROVIDER_MODEL_PAGE_SIZE);
       }
       setError(null);
@@ -1071,7 +1081,7 @@ function ProviderEditor({
   // 搜索/筛选变化时重置分页窗口
   useEffect(() => {
     setModelLimit(PROVIDER_MODEL_PAGE_SIZE);
-  }, [modelQuery, modelFilter]);
+  }, [modelQuery, modelFilter, modelOriginFilter]);
 
   const save = async () => {
     setError(null);
@@ -1345,6 +1355,9 @@ function ProviderEditor({
                     </button>
                   ) : null}
                 </div>
+                <Select className="h-8 w-28 text-xs" value={modelOriginFilter} onChange={e => setModelOriginFilter(e.target.value)} aria-label="按模型归属筛选">
+                  <option value="">全部归属</option>{origins.map(o => <option key={o}>{o}</option>)}
+                </Select>
                 <SegmentedControl
                   value={modelFilter}
                   options={[
@@ -1392,6 +1405,7 @@ function ProviderEditor({
                 onClick={() => {
                   setModelQuery('');
                   setModelFilter('all');
+                  setModelOriginFilter('');
                 }}
               >
                 清除搜索与筛选

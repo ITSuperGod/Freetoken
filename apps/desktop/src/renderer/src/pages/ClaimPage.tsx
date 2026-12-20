@@ -628,7 +628,6 @@ export function ClaimPage() {
     setReporting(true);
     try {
       const offer = offers.find((o) => o.id === session.offerId) ?? null;
-      const extractedText = session.extracted.map((e) => `${e.label}=${e.value}`).join('; ');
       const res = await api.intel.report({
         offerId: session.offerId,
         providerId: selectedProvider?.id ?? null,
@@ -636,11 +635,9 @@ export function ClaimPage() {
         kind: 'claim',
         ok,
         errorCode: ok ? null : 'claim_failed',
-        note: [reportNote.trim(), extractedText].filter(Boolean).join(' | ').slice(0, 500) || null,
+        note: reportNote.trim().slice(0, 500) || null,
         meta: {
           offer_title: offer?.title ?? session.title,
-          session_id: session.id,
-          extracted: session.extracted,
           human_only: !session.playbookName,
         },
       });

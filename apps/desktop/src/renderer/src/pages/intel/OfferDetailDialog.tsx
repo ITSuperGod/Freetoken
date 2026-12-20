@@ -14,7 +14,12 @@ import {
   providerDisplayName,
   stepActionLabel,
 } from '@/lib/intel';
-import { Badge, Button, Dialog } from '@/components/ui';
+import { Badge, Button, Dialog, Select } from '@/components/ui';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, queryKeys } from '@/lib/api';
+import { intelScore, offerOrigins } from '@/lib/intel';
+import { modelOrigin } from '@/lib/provider-models';
 
 export function OfferDetailDialog({
   offer,
@@ -75,6 +80,7 @@ export function OfferDetailDialog({
       }
     >
       <div className="space-y-5">
+        <Feedback key={offer.id} offer={offer} />
         {offer.summary ? <p className="text-[13px] leading-relaxed text-fg/90">{offer.summary}</p> : null}
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -110,7 +116,7 @@ export function OfferDetailDialog({
             <div className="flex flex-wrap gap-1.5">
               {offer.free_models.map((m) => (
                 <code key={m} className="rounded-md border border-accent/25 bg-accent/8 px-2 py-1 font-mono text-[11.5px] text-accent">
-                  {m}
+                  {m} · {modelOrigin(m)}
                 </code>
               ))}
             </div>
@@ -218,6 +224,49 @@ export function OfferDetailDialog({
       </div>
     </Dialog>
   );
+}
+
+function Feedback({ offer }: { offer: Offer }) {
+  const qc = useQueryClient();
+  const [rating, setRating] = useState(0);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const { score, explanation } = intelScore(offer);
+  const f = offer.feedback;
+  async function send() {
+    if (!reason || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const ok = reason === 'ok';
+      const result = await api.intel.report({ offerId: offer.id, platform: offer.provider_slug ?? '', kind: 'claim', ok,
+        errorCode: ok ? null : reason, meta: { source: 'intel_detail', rating: rating || undefined } });
+      setMessage(result.localOnly ? '已保存到本机，联网后自动补报。' : '反馈已提交，统计将在同步后更新。');
+      if (!result.localOnly) void api.intel.syncNow(true).then(s => qc.setQueryData(queryKeys.intel, s)).catch(() => undefined);
+      void qc.invalidateQueries({ queryKey: queryKeys.claimLogs });
+      setRating(0);
+      setReason('');
+    } catch {
+      setMessage('反馈未提交，请同步情报后重试。');
+    } finally { setBusy(false); }
+  }
+  return <section className="space-y-2 rounded-xl border border-line bg-panel2/40 p-3 text-xs">
+    <div className="flex flex-wrap items-center gap-2"><strong className="text-accent">情报评分 {score} / 100</strong>
+      {offerOrigins(offer).map(o => <Badge key={o} variant="outline">{o}</Badge>)}
+      <span className="ml-auto text-muted">{f ? `近 30 天：${f.ok} 可用 · ${f.failed} 不可用 · ${f.ratings ? `★ ${f.stars}（${f.ratings} 评）` : '暂无星评'}` : '暂无社区统计'}</span>
+    </div>
+    <p className="text-[11px] text-muted">{explanation}。无反馈按中性分计算，可用性按成功、失败各加一次平滑。</p>
+    <div className="flex flex-wrap items-center gap-2">
+      <Select aria-label="反馈可用性" className="w-44" value={reason} disabled={busy} onChange={e => setReason(e.target.value)}>
+        <option value="">反馈可用性…</option><option value="ok">可用 · 领取成功</option>
+        {['活动已结束','链接失效','无法领取','模型不可用','额度不符','地区限制','其他'].map(r => <option key={r} value={r}>不可用 · {r}</option>)}
+      </Select>
+      <div aria-label="情报星评（可选）">{[1,2,3,4,5].map(n => <button key={n} type="button" aria-label={`${n} 星`} aria-pressed={rating === n} disabled={busy} onClick={() => setRating(n === rating ? 0 : n)} className={`px-0.5 text-xl ${n <= rating ? 'text-amber-500' : 'text-slate-300'}`}>★</button>)}</div>
+      <Button size="sm" disabled={!reason} loading={busy} onClick={() => void send()}>提交反馈</Button>
+    </div>
+    <p role="status" className="text-[11px] text-muted">{message || '星评可选。再次提交会更新本机对此活动的反馈。'}</p>
+  </section>;
 }
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {

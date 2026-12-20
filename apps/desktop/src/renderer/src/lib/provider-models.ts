@@ -5,6 +5,17 @@ export const PROVIDER_MODEL_PAGE_SIZE = 60;
 
 export type ModelFilter = 'all' | 'free' | 'enabled' | 'disabled';
 
+export const origins = ['国模', '海外模型', '未识别'] as const;
+export type ModelOrigin = typeof origins[number];
+
+/** Classify the model family, independent of its API host or deployment region. */
+export function modelOrigin(id: string): ModelOrigin {
+  const family = id.toLowerCase().split('/').pop() ?? '';
+  if (/(?:^|[^a-z])(?:deepseek|qwen|qwq|chatglm|glm|kimi|moonshot|minimax|doubao|ernie|hunyuan|baichuan|yi-|internlm|stepfun|step-|mimo|ling-|qianfan|sparkdesk|wan2)|通义|千问|智谱|豆包|混元|文心|深度求索|讯飞星火|阶跃星辰/.test(family)) return '国模';
+  if (/(?:^|[^a-z])(?:gpt|chatgpt|claude|gemini|gemma|llama|mistral|mixtral|codestral|grok|command-r|nova-|phi-|o[134](?:$|[-.])|cohere|palm-|stable-diffusion|jamba|amazon-nova)/.test(family)) return '海外模型';
+  return '未识别';
+}
+
 export interface SearchableModel {
   id: string;
   label?: string;
@@ -50,11 +61,12 @@ export function matchesModelQuery(model: SearchableModel, query: string): boolea
 
 export function filterModels<T extends SearchableModel>(
   models: T[],
-  options: { query?: string; filter?: ModelFilter } = {},
+  options: { query?: string; filter?: ModelFilter; origin?: string } = {},
 ): T[] {
   const query = options.query ?? '';
   const filter = options.filter ?? 'all';
   return models.filter((model) => {
+    if (options.origin && modelOrigin(model.id) !== options.origin) return false;
     if (filter === 'free' && model.free !== true) return false;
     if (filter === 'enabled' && model.enabled === false) return false;
     if (filter === 'disabled' && model.enabled !== false) return false;

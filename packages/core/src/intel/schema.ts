@@ -83,6 +83,7 @@ export const quotaSchema = z
   }));
 
 export const offerSchema = z.object({
+  feedback: z.object({ ok: z.number().int().nonnegative(), failed: z.number().int().nonnegative(), ratings: z.number().int().nonnegative(), stars: z.number().min(0).max(5) }).optional().catch(undefined),
   id: z.number(),
   provider_slug: nullableString,
   provider_name: nullableString,

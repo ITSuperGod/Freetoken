@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import {
   dedupeIntelEvents,
   dedupeIntelSnapshot,
@@ -362,6 +363,12 @@ export class IntelService {
 
   /** 上报探测/领取结果；离线时进入本地补报队列并返回 localOnly。 */
   async report(input: ClaimReportInput, localLog?: (input: ClaimReportInput) => void): Promise<IntelReportResult> {
+    const meta = { ...input.meta };
+    if (meta.source === 'intel_detail' && input.offerId) {
+      const name = `intel.vote.${input.offerId}`;
+      meta.vote = this.settings.getRaw(name) || randomBytes(16).toString('hex');
+      this.settings.setRaw(name, String(meta.vote));
+    }
     const payload = {
       kind: input.kind,
       ok: input.ok,
@@ -369,7 +376,7 @@ export class IntelService {
       provider_id: input.providerId ?? null,
       error_code: input.errorCode ? String(input.errorCode).slice(0, 64) : null,
       app_version: this.opts.appVersion,
-      meta: { platform: input.platform, note: input.note ?? undefined, ...(input.meta ?? {}) },
+      meta: { platform: input.platform, note: input.note ?? undefined, ...meta },
     };
     let result: IntelReportResult;
     try {
@@ -377,12 +384,20 @@ export class IntelService {
       if (!res.ok) throw new HttpError(res.status, await this.readError(res));
       const json = (await res.json()) as { id?: number };
       result = { id: Number(json.id ?? 0) };
+      if (meta.vote) this.removeQueuedVote(meta.vote);
     } catch (err) {
+      if (err instanceof HttpError && [400, 422].includes(err.status)) throw new Error('反馈被拒绝，请更新情报后重试', { cause: err });
+      if (meta.vote) this.removeQueuedVote(meta.vote);
       this.enqueuePendingReport(payload);
       result = { id: 0, localOnly: true, message: err instanceof Error ? err.message : String(err) };
     }
     localLog?.(input);
     return result;
+  }
+
+  private removeQueuedVote(vote: unknown): void {
+    const remaining = this.pendingReports().filter(item => (item.payload.meta as Record<string, unknown> | undefined)?.vote !== vote);
+    this.settings.setRaw(KEY_PENDING_REPORTS, JSON.stringify(remaining));
   }
 
   private enqueuePendingReport(payload: Record<string, unknown>): void {
@@ -409,12 +424,19 @@ export class IntelService {
     const remaining: PendingReport[] = [];
     for (const item of list) {
       try {
+        const meta = item.payload.meta as Record<string, unknown> | undefined;
+        if (meta && 'extracted' in meta) {
+          delete meta.extracted;
+          delete meta.session_id;
+          delete meta.note;
+        }
         const res = await this.request('/api/v1/intel/reports', { method: 'POST', body: JSON.stringify(item.payload), timeoutMs: 15_000 }, { auth: true });
-        if (!res.ok) remaining.push(item);
+        if (!res.ok && ![400, 422].includes(res.status)) remaining.push(item);
       } catch {
         remaining.push(item);
       }
     }
-    this.settings.setRaw(KEY_PENDING_REPORTS, JSON.stringify(remaining));
+    const added = this.pendingReports().filter(item => !list.some(old => old.createdAt === item.createdAt));
+    this.settings.setRaw(KEY_PENDING_REPORTS, JSON.stringify([...remaining, ...added].slice(-50)));
   }
 }

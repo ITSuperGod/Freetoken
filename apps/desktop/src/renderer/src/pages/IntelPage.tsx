@@ -33,6 +33,8 @@ import {
 import { toast, useUiStore } from '@/stores/ui';
 import { Badge, Button, Card, CardContent, EmptyState, Input, Select } from '@/components/ui';
 import { AnalysisDialog } from './AnalysisDialog';
+import { origins } from '@/lib/provider-models';
+import { intelScore, offerOrigins } from '@/lib/intel';
 import { OfferDetailDialog } from './intel/OfferDetailDialog';
 
 export function IntelPage() {
@@ -220,6 +222,9 @@ export function IntelPage() {
                 </option>
               ))}
             </Select>
+            <Select aria-label="模型归属" value={filter.origin ?? ''} onChange={e => patchFilter({ origin: e.target.value })} className="w-[120px]">
+              <option value="">全部归属</option>{origins.map(o => <option key={o}>{o}</option>)}
+            </Select>
             <Select value={filter.provider} onChange={(e) => patchFilter({ provider: e.target.value })} className="w-[150px]">
               <option value="">全部平台</option>
               {providerOptions.map((p) => (
@@ -231,10 +236,12 @@ export function IntelPage() {
             <Select value={filter.status} onChange={(e) => patchFilter({ status: e.target.value })} className="w-[124px]">
               <option value="">全部状态</option>
               <option value="verified">已验证</option>
+              <option value="reported">有不可用反馈</option>
               <option value="stale">待复核/已过期</option>
             </Select>
             <Select value={filter.sort} onChange={(e) => patchFilter({ sort: e.target.value as OfferSort })} className="w-[132px]">
               <option value="recommended">推荐排序</option>
+              <option value="score">情报评分 ↓</option>
               <option value="verified">最近验证</option>
               <option value="deadline">截止时间</option>
               <option value="confidence">置信度</option>
@@ -338,7 +345,7 @@ export function IntelPage() {
 
       <AnalysisDialog open={analyzeOpen} onClose={() => setAnalyzeOpen(false)} />
       <OfferDetailDialog
-        offer={detailOffer}
+        offer={detailOffer ? offers.find(o => o.id === detailOffer.id) ?? detailOffer : null}
         providers={providers}
         onClose={() => setDetailOffer(null)}
         onClaim={(offer) => {
@@ -379,6 +386,7 @@ function OfferCard({
   const providerName = providerDisplayName(offer, providers);
   const playbook = offer.claim_playbooks[0] ?? null;
   const dimmed = offer.status === 'expired' || offer.status === 'archived';
+  const rating = intelScore(offer);
 
   return (
     <Card
@@ -393,6 +401,10 @@ function OfferCard({
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
               <Badge variant="outline">{offerKindLabel(offer.kind)}</Badge>
+              <Badge variant="accent" title={rating.explanation}>情报 {rating.score} 分</Badge>
+              {offerOrigins(offer).map(o => <Badge key={o} variant="outline">{o}</Badge>)}
+              {offer.feedback?.failed ? <Badge variant="warn">30 天内 {offer.feedback.failed} 次不可用</Badge> : null}
+              {offer.feedback?.ratings ? <Badge variant="muted">★ {offer.feedback.stars} · {offer.feedback.ratings} 评</Badge> : null}
               {deadline ? (
                 <Badge variant={deadline.expired ? 'muted' : deadline.urgent ? 'bad' : 'warn'}>
                   <CalendarClock className="h-3 w-3" /> {deadline.text}

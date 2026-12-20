@@ -257,6 +257,20 @@ describe('IntelService', () => {
     intel.dispose();
   });
 
+  it('keeps only the latest offline rating per offer and assigns separate anonymous vote ids', async () => {
+    const intel = makeService(ctx, settings);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    for (const [offerId, rating] of [[1, 2], [1, 4], [2, 5]] as const) {
+      await intel.report({ offerId, platform: 'acme', kind: 'claim', ok: rating > 2, meta: { source: 'intel_detail', rating } });
+    }
+    const list = JSON.parse(settings.getRaw('intel.pendingReports')!);
+    expect(list).toHaveLength(2);
+    expect(list[0].payload.meta.rating).toBe(4);
+    expect(list[0].payload.meta.vote).toMatch(/^[a-f0-9]{32}$/);
+    expect(list[0].payload.meta.vote).not.toBe(list[1].payload.meta.vote);
+    intel.dispose();
+  });
+
   it('reports results online, queues offline reports and flushes them on next sync', async () => {
     const intel = makeService(ctx, settings);
     const fetchMock = vi.fn<FetchLike>(async () => Promise.reject(new Error('offline')));

@@ -1,4 +1,5 @@
 import { OFFER_KIND_LABELS, type ClaimPlaybook, type IntelProvider, type Offer } from '@freetoken/core';
+import { modelOrigin } from './provider-models';
 
 export { OFFER_KIND_LABELS };
 
@@ -54,7 +55,7 @@ export function offerStatusInfo(status: string): { label: string; variant: 'ok' 
 
 export function deadlineInfo(endsAt: string | null | undefined): { text: string; urgent: boolean; expired: boolean } | null {
   if (!endsAt) return null;
-  const end = Date.parse(endsAt);
+  const end = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(endsAt) ? `${endsAt}T23:59:59.999` : endsAt);
   if (!Number.isFinite(end)) return null;
   const diff = end - Date.now();
   if (diff <= 0) return { text: '已结束', urgent: false, expired: true };
@@ -126,9 +127,28 @@ export function stepActionLabel(action: string): string {
   return map[action] ?? action;
 }
 
-export type OfferSort = 'recommended' | 'verified' | 'deadline' | 'confidence';
+export function offerOrigins(offer: Offer) {
+  if (offer.free_models.length) return [...new Set(offer.free_models.map(modelOrigin))];
+  return [modelOrigin(offer.title)];
+}
+
+export function intelScore(o: Offer) {
+  const f = o.feedback;
+  const expired = ['expired', 'archived'].includes(o.status) || !!deadlineInfo(o.ends_at)?.expired;
+  const status = ['verified', 'active'].includes(o.status) ? 30 : 0;
+  const evidence = o.evidence.some(e => e.quote.trim()) ? 15 : 0;
+  const confidence = Math.round(Math.max(0, Math.min(1, o.confidence ?? 0)) * 15);
+  const availability = Math.round(25 * ((f?.ok ?? 0) + 1) / ((f?.ok ?? 0) + (f?.failed ?? 0) + 2));
+  const stars = f?.ratings ? Math.round(15 * (f.stars - 1) / 4) : 8;
+  const score = expired ? 0 : Math.max(0, status + evidence + confidence + availability + stars);
+  const explanation = expired ? '已结束或归档，计 0 分' : `状态 ${status}/30 · 证据 ${evidence}/15 · 置信度 ${confidence}/15 · 可用性 ${availability}/25 · 星评 ${stars}/15`;
+  return { score, explanation };
+}
+
+export type OfferSort = 'recommended' | 'verified' | 'deadline' | 'confidence' | 'score';
 
 export interface OfferFilterState {
+  origin?: string;
   search: string;
   kind: string;
   provider: string;
@@ -140,6 +160,8 @@ export interface OfferFilterState {
 export function filterAndSortOffers(offers: Offer[], providers: IntelProvider[], filter: OfferFilterState): Offer[] {
   const q = filter.search.trim().toLowerCase();
   const filtered = offers.filter((offer) => {
+    if (filter.origin && !offerOrigins(offer).some(o => o === filter.origin)) return false;
+    if (filter.status === 'reported' && !offer.feedback?.failed) return false;
     if (filter.kind && offer.kind !== filter.kind) return false;
     if (filter.provider && offer.provider_slug !== filter.provider) return false;
     if (filter.status === 'verified' && offer.status !== 'verified' && offer.status !== 'active') return false;
@@ -156,6 +178,10 @@ export function filterAndSortOffers(offers: Offer[], providers: IntelProvider[],
   const rank: Record<string, number> = { verified: 0, active: 0, stale: 1, expired: 2, archived: 3, candidate: 4 };
   const sorted = [...filtered];
   sorted.sort((a, b) => {
+    if (filter.sort === 'score' || filter.sort === 'recommended') {
+      const diff = intelScore(b).score - intelScore(a).score;
+      if (diff) return diff;
+    }
     if (filter.sort === 'deadline') {
       const ea = a.ends_at ? Date.parse(a.ends_at) : Number.POSITIVE_INFINITY;
       const eb = b.ends_at ? Date.parse(b.ends_at) : Number.POSITIVE_INFINITY;

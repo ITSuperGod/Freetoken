@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
 // ---------- Button ----------
@@ -275,8 +276,9 @@ export function Dialog({
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
-    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
+  // Page transitions use transform, which otherwise anchors fixed dialogs to the entire scrollable list.
+  return createPortal(
+    <div role="dialog" aria-modal="true" className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-6 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         className={cn(
           'animate-in-up flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-[0_30px_80px_-24px_rgba(15,23,42,0.35)]',
@@ -293,10 +295,10 @@ export function Dialog({
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer ? <div className="flex items-center justify-end gap-2 border-t border-line bg-slate-50 px-5 py-3">{footer}</div> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-slate-50 px-5 py-3">{footer}</div> : null}
       </div>
-    </div>
+    </div>, document.body,
   );
 }
 
