@@ -49,6 +49,7 @@ export interface ResolveResult {
   /** 实际生效的模式（ft-free 强制 free，ft-normal 强制 normal，ft-auto 跟随 currentMode） */
   effectiveMode: RoutingMode;
   candidates: TargetRef[];
+  customOrder?: boolean;
   error?: ResolveError;
 }
 
@@ -141,12 +142,27 @@ function freeTargets(providers: ProviderConfig[], virtualModel: string): TargetR
 /**
  * 将客户端请求的模型解析为有序候选目标列表（纯函数，不做冷却/额度过滤，那部分由 RoutingEngine 在运行时完成）。
  */
-export function resolveCandidates(input: {
+interface ResolveInput {
   requestedModel: string;
   providers: ProviderConfig[];
   mode: RoutingMode;
   customAliases?: CustomAlias[];
-}): ResolveResult {
+  routeOrders?: Record<string, string[]>;
+}
+
+export function resolveCandidates(input: ResolveInput): ResolveResult {
+  const result = resolveDefault(input);
+  const order = input.routeOrders?.[`${result.effectiveMode}:${result.canonicalModel}`];
+  if (!order?.length || result.kind === 'provider') return result;
+  // Rank only eligible targets. Newly available targets retain their relative order at the end.
+  const rank = new Map(order.map((key, index) => [key, index]));
+  const position = (target: TargetRef) => rank.get(targetKey(target)) ?? order.length;
+  result.candidates.sort((a, b) => position(a) - position(b));
+  result.customOrder = true;
+  return result;
+}
+
+function resolveDefault(input: ResolveInput): ResolveResult {
   const { requestedModel, providers, mode, customAliases = [] } = input;
   const normalized = normalizeModelId(
     requestedModel,

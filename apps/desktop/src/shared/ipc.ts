@@ -39,6 +39,7 @@ export const IPC = {
   gatewayResetAll: 'gateway:reset-all',
   gatewaySetQuota: 'gateway:set-quota',
   gatewayPreview: 'gateway:preview',
+  gatewaySaveRouteOrder: 'gateway:save-route-order',
   gatewayRestart: 'gateway:restart',
 
   usageQuery: 'usage:query',

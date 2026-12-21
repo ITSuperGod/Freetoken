@@ -83,6 +83,7 @@ function buildPreview(inputModel: string, modeOverride?: RoutingMode) {
     providers: config.providers,
     mode: effMode,
     customAliases: config.customAliases,
+    routeOrders: config.routeOrders,
   });
   let selectedKey: string | null = null;
   const candidates = res.candidates.map((target) => {
@@ -111,6 +112,7 @@ function buildPreview(inputModel: string, modeOverride?: RoutingMode) {
     canonicalModel: res.canonicalModel,
     kind: res.kind,
     effectiveMode: res.effectiveMode,
+    customOrder: res.customOrder === true,
     ...(res.error ? { error: res.error } : {}),
     candidates,
   };

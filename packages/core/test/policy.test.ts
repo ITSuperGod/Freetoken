@@ -49,6 +49,13 @@ const customAliases: CustomAlias[] = [
 ];
 
 describe('resolveCandidates', () => {
+  it('applies canonical per-mode order only after filtering and appends new candidates', () => {
+    const routeOrders = { 'free:ft-auto': ['paid:gpt-big', 'gone:x', 'free:free-slow'] };
+    const input = { providers, requestedModel: 'auto', routeOrders };
+    expect(resolveCandidates({ ...input, mode: 'free' }).candidates.map(targetKey)).toEqual(['free:free-slow', 'free:free-fast']);
+    expect(resolveCandidates({ ...input, mode: 'normal' }).candidates.map(targetKey)[0]).toBe('paid:gpt-big');
+    expect(resolveCandidates({ ...input, requestedModel: 'ft-free', mode: 'normal' }).candidates.map(targetKey)[0]).toBe('free:free-fast');
+  });
   it('normal mode follows provider priority and includes all models', () => {
     const res = resolveCandidates({ requestedModel: 'ft-auto', providers, mode: 'normal' });
     expect(res.error).toBeUndefined();

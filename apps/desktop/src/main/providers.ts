@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveCandidates, targetKey } from '@freetoken/core';
 import type { CustomAlias, ProviderConfig } from '@freetoken/core';
 import type { ProviderSaveInput } from '@shared/api';
 import type { AppDatabase } from './db';
@@ -7,6 +8,7 @@ import type { SecretStore } from './secrets';
 const PROTOCOLS = new Set(['openai', 'anthropic', 'gemini', 'openai-responses']);
 
 export interface GatewayConfigSnapshot {
+  routeOrders: Record<string, string[]>;
   providers: ProviderConfig[];
   customAliases: CustomAlias[];
   mode: 'normal' | 'free';
@@ -175,20 +177,42 @@ export class ProviderService {
     if (!/^ft-x-[a-z0-9][a-z0-9_-]*$/.test(id)) {
       throw new Error('自定义虚拟模型 ID 需要形如 ft-x-coding（小写字母/数字/-/_）');
     }
-    const targets = (input.targets ?? []).map((t) => String(t).trim()).filter(Boolean);
+    const targets = [...new Set((input.targets ?? []).map((t) => String(t).trim()).filter(Boolean))];
     if (targets.length === 0) throw new Error('至少需要一个目标（形如 providerId:modelId）');
     const alias: CustomAlias = { id, label: (input.label ?? '').trim() || id, targets };
     this.db.run('INSERT OR REPLACE INTO aliases (id, data, updated_at) VALUES (?, ?, ?)', [id, JSON.stringify(alias), Date.now()]);
+    this.clearAliasOrder(id);
     return this.aliasList();
   }
 
   aliasRemove(id: string): CustomAlias[] {
     this.db.run('DELETE FROM aliases WHERE id = ?', [id]);
+    this.clearAliasOrder(id);
     return this.aliasList();
   }
 
+  private clearAliasOrder(id: string): void {
+    this.db.run('DELETE FROM settings WHERE key IN (?, ?)', [`route:normal:${id}`, `route:free:${id}`]);
+  }
+
+  saveRouteOrder(model: string, mode: GatewayConfigSnapshot['mode'], keys: string[] | null): void {
+    const result = resolveCandidates({ ...this.gatewaySnapshot(mode), requestedModel: model });
+    const key = `route:${result.effectiveMode}:${result.canonicalModel}`;
+    if (keys === null) {
+      this.db.run('DELETE FROM settings WHERE key = ?', [key]);
+      return;
+    }
+    const expected = new Set(result.candidates.map(targetKey));
+    if (!Array.isArray(keys) || keys.length < 2 || keys.length !== expected.size || !keys.every((k) => expected.delete(k))) {
+      throw new Error('候选目标已变化，请重新预演');
+    }
+    this.db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, JSON.stringify(keys)]);
+  }
+
   gatewaySnapshot(mode: GatewayConfigSnapshot['mode']): GatewayConfigSnapshot {
+    const rows = this.db.all<{key: string; value: string}>("SELECT key, value FROM settings WHERE key LIKE 'route:%'");
     return {
+      routeOrders: Object.fromEntries(rows.map((row) => [row.key.slice(6), JSON.parse(row.value)])),
       providers: [...this.benefits, ...this.list(true)],
       customAliases: this.aliasList(),
       mode,

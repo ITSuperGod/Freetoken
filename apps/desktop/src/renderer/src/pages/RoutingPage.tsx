@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   BadgeCheck,
   Ban,
   Check,
@@ -76,9 +78,21 @@ export function RoutingPage() {
   const [restarting, setRestarting] = useState(false);
 
   const preview = useQuery({
-    queryKey: ['gateway', 'preview', testModel, testMode, previewKey],
+    queryKey: ['gateway', 'preview', testModel, testMode, testMode === 'auto' ? status?.mode : null, previewKey],
     queryFn: () => api.gateway.preview({ model: testModel, mode: testMode === 'auto' ? undefined : testMode }),
   });
+
+  const order = useMutation({
+    mutationFn: (input: Parameters<typeof api.gateway.saveRouteOrder>[0]) => api.gateway.saveRouteOrder(input),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['gateway', 'preview'] }),
+    onError: (err) => toast.error('调整顺序失败', err.message),
+  });
+  const changeOrder = (from?: number, to?: number) => {
+    const data = preview.data;
+    if (!data || order.isPending || preview.isFetching) return;
+    const keys = from === undefined || to === undefined ? null : swap(data.candidates.map((c) => c.key), from, to);
+    order.mutate({ model: data.requestedModel, mode: data.effectiveMode, keys });
+  };
 
   const setMode = useMutation({
     mutationFn: (mode: RoutingMode) => api.gateway.setMode(mode),
@@ -116,6 +130,7 @@ export function RoutingPage() {
     mutationFn: (id: string) => api.aliases.remove(id),
     onSuccess: (list) => {
       qc.setQueryData(queryKeys.aliases, list);
+      setPreviewKey((k) => k + 1);
       toast.success('已删除自定义虚拟模型');
     },
     onError: (err) => toast.error('删除失败', err instanceof Error ? err.message : String(err)),
@@ -251,7 +266,7 @@ export function RoutingPage() {
               <ListTree className="h-4 w-4 text-accent" /> 路由预演
             </CardTitle>
             <p className="mt-1 text-[11.5px] text-muted">
-              输入客户端会请求的模型名（如 ft-auto、ft-free、ft-x-coding 或直接模型 ID），查看当前模式下的候选顺序、冷却/额度状态以及最终会被选中的目标。
+              用 ↑ ↓ 调整候选优先级，按模型和生效模式自动保存，立即用于新请求。冷却、额度限制和已有会话的绑定仍然生效。
             </p>
           </div>
           <Button variant="ghost" size="icon-sm" title="重新计算" onClick={() => setPreviewKey((k) => k + 1)}>
@@ -301,6 +316,10 @@ export function RoutingPage() {
                 </Badge>
                 <Badge variant="violet">{preview.data.kind}</Badge>
                 <span>· 生效模式：{preview.data.effectiveMode === 'free' ? '免费' : '普通'}</span>
+                {preview.data.customOrder && <Badge variant="accent">自定义顺序</Badge>}
+                <Button className="ml-auto" variant="ghost" size="sm" disabled={!preview.data.customOrder || order.isPending || preview.isFetching} onClick={() => changeOrder()}>
+                  <RotateCcw className="h-3.5 w-3.5" /> {order.isPending ? '保存中…' : '恢复默认顺序'}
+                </Button>
               </div>
               {preview.data.error ? (
                 <div className="flex items-start gap-2 rounded-lg border border-bad/35 bg-bad/10 px-3 py-2.5 text-xs text-bad">
@@ -315,11 +334,12 @@ export function RoutingPage() {
                   没有候选目标。请确认已启用供应商、填写了模型，并检查模式过滤条件。
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-line">
+                <div className="overflow-x-auto rounded-xl border border-line">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-[11px] text-muted">
                       <tr>
                         <th className="w-10 px-3 py-2 font-medium">#</th>
+                        <th className="w-20 whitespace-nowrap px-2 py-2 text-center font-medium">调整顺序</th>
                         <th className="px-3 py-2 font-medium">目标（供应商 / 模型）</th>
                         <th className="px-3 py-2 font-medium">属性</th>
                         <th className="px-3 py-2 font-medium">当前状态</th>
@@ -330,6 +350,18 @@ export function RoutingPage() {
                       {preview.data.candidates.map((c, i) => (
                         <tr key={c.key} className={cn(c.selected && 'bg-accent/6')}>
                           <td className="px-3 py-2 font-mono text-[11px] text-faint">{i + 1}</td>
+                          <td className="px-2 py-2">
+                            <div className="flex justify-center gap-1">
+                              {([-1, 1] as const).map((step) => {
+                                const Icon = step < 0 ? ArrowUp : ArrowDown;
+                                const label = step < 0 ? '上移' : '下移';
+                                return <button key={step} type="button" title={label} aria-label={`${label} ${c.providerName} / ${c.modelId}`}
+                                  className="rounded-md border border-line p-1.5 text-muted enabled:hover:border-accent enabled:hover:text-accent disabled:opacity-25"
+                                  disabled={order.isPending || preview.isFetching || i + step < 0 || i + step >= (preview.data?.candidates.length ?? 0)}
+                                  onClick={() => changeOrder(i, i + step)}><Icon className="h-3.5 w-3.5" /></button>;
+                              })}
+                            </div>
+                          </td>
                           <td className="px-3 py-2">
                             <div className="font-medium text-fg">{c.providerName}</div>
                             <div className="font-mono text-[11px] text-muted">{c.modelId}</div>
@@ -679,6 +711,7 @@ export function RoutingPage() {
           onClose={() => setAliasEditing(null)}
           onSaved={(list) => {
             qc.setQueryData(queryKeys.aliases, list);
+            setPreviewKey((k) => k + 1);
             setAliasEditing(null);
           }}
         />

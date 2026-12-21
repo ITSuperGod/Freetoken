@@ -194,6 +194,20 @@ describe('gateway routing & failover', () => {
     expect(list.data.map((m) => m.id)).toEqual(['ft-auto', 'ft-free', 'ft-normal', 'ft-fast', 'ft-smart', 'ft-reasoning']);
   });
 
+  it('uses preview priorities for real requests and still fails over on 429', async () => {
+    const providers = [
+      provider({ id: 'p', name: 'P', models: [{ id: 'a' }, { id: 'b' }] }),
+      provider({ id: 'q', name: 'Q', models: [{ id: 'c' }] }),
+    ];
+    const { app, fetchMock } = setup({ providers, customAliases: [], mode: 'normal', routeOrders: { 'normal:ft-auto': ['p:b', 'q:c', 'p:a'] } });
+    fetchMock.mockResolvedValueOnce(chatOk('ok', 'b')).mockResolvedValueOnce(jsonResponse({ error: { message: 'rate limited' } }, 429)).mockResolvedValueOnce(chatOk('ok', 'c'));
+    const request = () => app.request('/v1/chat/completions', { method: 'POST', headers: authHeaders, body: JSON.stringify({ model: 'auto', messages: [] }) });
+    expect((await request()).headers.get('x-freetoken-target')).toBe('p/b');
+    const fallback = await request();
+    expect(fallback.status).toBe(200);
+    expect(fallback.headers.get('x-freetoken-target')).toBe('q/c');
+  });
+
   it('rewrites upstream model, restores virtual alias, records usage, and fails over on 429', async () => {
     const providers = [
       provider({

@@ -261,6 +261,11 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return gateway.setQuota(input);
   });
+  handle(IPC.gatewaySaveRouteOrder, async (input: { model: string; mode: 'normal' | 'free'; keys: string[] | null }) => {
+    if (input.mode !== 'normal' && input.mode !== 'free') throw new Error('路由模式无效');
+    providers.saveRouteOrder(input.model, input.mode, input.keys);
+    gateway.applyConfig();
+  });
   handle(IPC.gatewayPreview, async (input: { model?: string; mode?: 'normal' | 'free' }) => {
     const model = typeof input?.model === 'string' ? input.model : 'ft-auto';
     return gateway.preview(model, input?.mode);

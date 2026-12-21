@@ -187,6 +187,7 @@ export interface RoutingPreviewCandidate {
 }
 
 export interface RoutingPreview {
+  customOrder?: boolean;
   requestedModel: string;
   canonicalModel: string;
   kind: string;
@@ -544,6 +545,7 @@ export interface FreetokenAPI {
       exhausted?: boolean;
     }): Promise<GatewayRuntimeSnapshot>;
     preview(input: { model: string; mode?: RoutingMode }): Promise<RoutingPreview>;
+    saveRouteOrder(input: { model: string; mode: RoutingMode; keys: string[] | null }): Promise<void>;
     restart(): Promise<GatewayStatus>;
   };
   usage: {

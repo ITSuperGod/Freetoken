@@ -33,6 +33,19 @@ describe('ProviderService', () => {
     updatedAt: new Date(0).toISOString(),
   };
 
+  it('persists, validates and resets routing order without modifying provider model order', () => {
+    providers.save(baseInput);
+    const [p] = providers.list();
+    const keys = p!.models.map((m) => `${p!.id}:${m.id}`).reverse();
+    providers.saveRouteOrder('auto', 'normal', keys);
+    const reopened = new ProviderService(ctx.db, new SecretStore(ctx.db));
+    expect(reopened.gatewaySnapshot('normal').routeOrders['normal:ft-auto']).toEqual(keys);
+    expect(reopened.list()[0]!.models[0]!.id).toBe('deepseek-chat');
+    expect(() => reopened.saveRouteOrder('auto', 'normal', [keys[0]!, keys[0]!])).toThrow();
+    reopened.saveRouteOrder('ft-auto', 'normal', null);
+    expect(reopened.gatewaySnapshot('normal').routeOrders).toEqual({});
+  });
+
   it('persists upstream limits through gateway snapshots and rejects invalid limits', () => {
     const limits = { account: 'shared', concurrency: 1, rpm: 12, tpm: 3000, plan: 'free' as const };
     const [p] = providers.save({ ...baseInput, limits });

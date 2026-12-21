@@ -18,6 +18,7 @@ import {
 } from '@freetoken/core';
 
 export interface GatewayConfigSnapshot {
+  routeOrders?: Record<string, string[]>;
   providers: ProviderConfig[];
   customAliases: CustomAlias[];
   mode: RoutingMode;
@@ -400,6 +401,7 @@ export class GatewayRuntime {
       providers: config.providers,
       mode,
       customAliases: config.customAliases,
+      routeOrders: config.routeOrders,
     });
     const canonicalModel = resolved.canonicalModel || requestedModel;
 

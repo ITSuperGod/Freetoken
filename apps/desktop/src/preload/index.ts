@@ -66,6 +66,7 @@ const api: FreetokenAPI = {
     resetAll: () => invoke(IPC.gatewayResetAll),
     setQuota: (input) => invoke(IPC.gatewaySetQuota, input),
     preview: (input) => invoke(IPC.gatewayPreview, input),
+    saveRouteOrder: (input) => invoke(IPC.gatewaySaveRouteOrder, input),
     restart: () => invoke(IPC.gatewayRestart),
   },
   usage: {

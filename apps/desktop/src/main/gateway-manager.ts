@@ -387,6 +387,7 @@ export class GatewayManager {
       providers: config.providers,
       mode: mode ?? config.mode,
       customAliases: config.customAliases,
+      routeOrders: config.routeOrders,
     });
     let selected = false;
     const candidates: RoutingPreviewCandidate[] = res.candidates.map((t) => {
@@ -409,6 +410,7 @@ export class GatewayManager {
       canonicalModel: res.canonicalModel,
       kind: res.kind,
       effectiveMode: res.effectiveMode,
+      customOrder: res.customOrder === true,
       ...(res.error ? { error: res.error } : {}),
       candidates,
     };
