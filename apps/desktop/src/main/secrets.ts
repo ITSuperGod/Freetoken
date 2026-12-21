@@ -21,6 +21,12 @@ export class SecretStore {
     }
   }
 
+  setSecure(name: string, value: string): void {
+    if (!this.usable) throw new Error('系统安全存储不可用');
+    const stored = `safe:${this.adapter!.encrypt(value).toString('base64')}`;
+    this.db.run('INSERT OR REPLACE INTO secrets (name, value) VALUES (?, ?)', [name, stored]);
+  }
+
   set(name: string, value: string | null | undefined): void {
     if (value === null || value === undefined) {
       this.db.run('DELETE FROM secrets WHERE name = ?', [name]);

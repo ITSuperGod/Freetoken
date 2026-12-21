@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { BenefitsPage } from './pages/BenefitsPage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppEvents } from '@/hooks/useAppEvents';
 import { api, queryKeys } from '@/lib/api';
@@ -93,6 +94,7 @@ export function App() {
             <div className="mx-auto w-full max-w-[1360px] px-6 py-5">
               <div key={page} className="animate-in-up">
                 {page === 'intel' ? <IntelPage /> : null}
+                {page === 'benefits' ? <BenefitsPage /> : null}
                 {page === 'providers' ? <ProvidersPage /> : null}
                 {page === 'clients' ? <ClientsPage /> : null}
                 {page === 'routing' ? <RoutingPage /> : null}

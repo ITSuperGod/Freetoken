@@ -1,4 +1,5 @@
 export const IPC = {
+  benefits: 'benefits:action',
   appInfo: 'app:info',
   appUpdateState: 'app:update-state',
   appCheckUpdate: 'app:check-update',

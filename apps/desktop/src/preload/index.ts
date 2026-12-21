@@ -20,6 +20,7 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 }
 
 const api: FreetokenAPI = {
+  benefits: (action) => invoke(IPC.benefits, action),
   app: {
     info: () => invoke(IPC.appInfo),
     updateState: () => invoke(IPC.appUpdateState),

@@ -52,6 +52,7 @@ function cleanProvider(input: ProviderSaveInput, id: string): Omit<ProviderConfi
 }
 
 export class ProviderService {
+  benefits: ProviderConfig[] = [];
   constructor(
     private readonly db: AppDatabase,
     private readonly secrets: SecretStore,
@@ -188,7 +189,7 @@ export class ProviderService {
 
   gatewaySnapshot(mode: GatewayConfigSnapshot['mode']): GatewayConfigSnapshot {
     return {
-      providers: this.list(true),
+      providers: [...this.benefits, ...this.list(true)],
       customAliases: this.aliasList(),
       mode,
     };

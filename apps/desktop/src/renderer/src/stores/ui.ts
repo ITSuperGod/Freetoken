@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type PageId = 'intel' | 'providers' | 'clients' | 'routing' | 'stats' | 'claim' | 'settings';
+export type PageId = 'intel' | 'providers' | 'clients' | 'routing' | 'stats' | 'claim' | 'settings' | 'benefits';
 
 export interface ClaimGotoRequest {
   url: string;

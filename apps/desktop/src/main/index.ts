@@ -13,6 +13,7 @@ import { registerIpc } from './ipc';
 import { mergeModelIds } from './model-catalog';
 import { PasskeyService } from './passkeys';
 import { ProviderService } from './providers';
+import { BenefitService } from './benefits';
 import { SecretStore } from './secrets';
 import { SettingsService } from './settings';
 import { UpdateService } from './update-service';
@@ -252,7 +253,15 @@ async function bootstrap(): Promise<void> {
     getCustomAliases: () => providers.aliasList(),
   });
 
+  const benefits = new BenefitService(secrets, (rows) => {
+    providers.benefits = rows;
+    gateway.applyConfig();
+  });
+  const refreshBenefits = () => { void benefits.run({ op: 'list' }).catch(() => undefined); };
+  refreshBenefits();
+  setInterval(refreshBenefits, 300_000).unref();
   registerIpc({
+    benefits,
     appInfo,
     getWindow: () => mainWindow,
     settings,

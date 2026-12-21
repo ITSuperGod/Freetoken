@@ -472,7 +472,22 @@ export type GatewayEventPayload =
 
 export type IntelUpdatePayload = { type: 'state'; state: IntelState };
 
+export type BenefitAction = { op: 'login' | 'register'; username: string; password: string } | { op: 'claim'; id: number } | { op: 'list' | 'logout' };
+export interface BenefitItem {
+  id: number;
+  title: string;
+  pool: string;
+  amount: number;
+  remaining: number | null;
+  synced: number | null;
+  expires: number;
+  models: string[];
+  kind: 'daily' | 'new' | 'once';
+  status: 'available' | 'active' | 'pending' | 'revoking' | 'revoked';
+}
+export interface BenefitState { username: string; items: BenefitItem[] }
 export interface FreetokenAPI {
+  benefits(action: BenefitAction): Promise<BenefitState>;
   app: {
     info(): Promise<AppInfo>;
     updateState(): Promise<UpdateCheckResult | null>;

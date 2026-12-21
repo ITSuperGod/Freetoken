@@ -3,6 +3,7 @@ import {
   Cable,
   ChartColumnBig,
   GraduationCap,
+  Gift,
   KeyRound,
   Radar,
   Route,
@@ -39,6 +40,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { id: 'intel', label: '情报中心', icon: <Radar className="h-[17px] w-[17px]" /> },
       { id: 'claim', label: '登录领取', icon: <KeyRound className="h-[17px] w-[17px]" /> },
+      { id: 'benefits', label: '福利中心', icon: <Gift className="h-[17px] w-[17px]" /> },
     ],
   },
   {
@@ -201,7 +203,7 @@ export function Sidebar() {
             <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">{updateBadge}</span>
           </button>
         ) : null}
-        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.5.3'} · 本地数据</div>
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.6.0'} · 本地网关</div>
       </div>
     </aside>
   );

@@ -28,6 +28,7 @@ import type { UpdateService } from './update-service';
 import type { UsageService } from './usage-service';
 
 export interface IpcDeps {
+  benefits: import('./benefits').BenefitService;
   appInfo: AppInfo;
   getWindow: () => Electron.BrowserWindow | null;
   settings: SettingsService;
@@ -55,6 +56,10 @@ export function registerIpc(deps: IpcDeps): void {
   };
 
   handle(IPC.appInfo, async () => deps.appInfo);
+  ipcMain.handle(IPC.benefits, (event, action) => {
+    if (event.sender !== deps.getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('操作不可用');
+    return deps.benefits.run(action);
+  });
   handle(IPC.appUpdateState, async () => updates.getState());
   handle(IPC.appCheckUpdate, async (force: unknown) => updates.check(force === true));
   handle(IPC.appUpdateDownloadState, async () => updates.getDownloadState());
