@@ -80,7 +80,7 @@ pnpm --filter @freetoken/desktop package:win   # 构建并生成安装包与差�
 | --- | --- | --- |
 | OpenCode | `~/.config/opencode/opencode.json` | 写入 `provider.freetoken`（`@ai-sdk/openai-compatible`，baseURL 指向本地网关 `/v1`），可选将默认模型设为 `freetoken/auto` |
 | Claude Code | `~/.claude/settings.json` | 设置 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL=ft-auto` / `ANTHROPIC_SMALL_FAST_MODEL=ft-fast` |
-| Codex CLI | `~/.codex/config.toml` | 写入 `[model_providers.freetoken]`（`wire_api = "chat"`，base_url 指向本地网关 `/v1`） |
+| Codex CLI | `~/.codex/config.toml` | 写入 `[model_providers.freetoken]`（`wire_api = "responses"`，base_url 指向本地网关 `/v1`）。如曾写入旧版 `chat` 配置，请重新写入并重启 Codex。 |
 | Gemini CLI | `~/.gemini/settings.json` | 仅展示手动配置参考（Claude/Gemini 的专用接口不在 V1 自动写入范围） |
 
 - 写入前显示差异预览（未保存变更），采用「临时文件 + rename」原子写入。

@@ -289,7 +289,7 @@ export function ClientsPage() {
                     <div className="text-[11px] leading-relaxed text-faint">
                       {current.exists ? '原文件将自动备份；写入采用临时文件 + 原子替换。' : '目标文件不存在，将自动创建目录与文件。'}
                       {current.id === 'claude-code' ? ' Claude Code 通过 ANTHROPIC_BASE_URL 接入本地网关的 /v1/messages 兼容层。' : ''}
-                      {current.id === 'codex' ? ' Codex 使用 chat wire_api 指向本地网关 /v1。' : ''}
+                      {current.id === 'codex' ? ' Codex 使用 /v1/responses。旧版 chat 配置会导致 Codex 启动失败，请重新写入后重启 Codex。' : ''}
                     </div>
                     <div className="flex items-center gap-2">
                       {current.applied || (preview.data?.changed ?? false) ? (

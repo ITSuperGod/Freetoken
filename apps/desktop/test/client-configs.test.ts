@@ -121,7 +121,7 @@ describe('ClientConfigService', () => {
     expect(parsed.model_providers.freetoken).toEqual({
       name: 'Ftoken',
       base_url: 'http://127.0.0.1:19999/v1',
-      wire_api: 'chat',
+      wire_api: 'responses',
       experimental_bearer_token: 'ft-local-test-token',
     });
 
@@ -130,6 +130,30 @@ describe('ClientConfigService', () => {
     expect(removed.model_providers.freetoken).toBeUndefined();
     expect(removed.model_providers.other).toEqual({ name: 'Other' });
     expect(removed.model_provider).toBeUndefined();
+    expect(removed.model).toBeUndefined();
+  });
+
+  it('upgrades legacy Codex chat configs and removes the managed default', () => {
+    const file = path.join(home, '.codex', 'config.toml');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const legacy = 'model_provider = "freetoken"\nmodel = "ft-auto"\n[model_providers.freetoken]\nwire_api = "chat"\n';
+    fs.writeFileSync(file, legacy);
+    const result = clients.apply('codex');
+    expect(fs.readFileSync(result.backupPath!, 'utf8')).toBe(legacy);
+    expect(parseToml(result.after)).toMatchObject({ model_providers: { freetoken: { wire_api: 'responses' } } });
+    expect(parseToml(clients.remove('codex').after)).toEqual({});
+  });
+
+  it('restores previous Codex defaults after reapplying without reverting unrelated edits', () => {
+    const file = path.join(home, '.codex', 'config.toml');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'model = "original"\nmodel_provider = "other"\n[model_providers.other]\nname = "Other"\n');
+    clients.apply('codex');
+    clients.apply('codex');
+    fs.appendFileSync(file, '\n[features]\nshell_tool = true\n');
+    expect(parseToml(clients.remove('codex').after)).toMatchObject({
+      model: 'original', model_provider: 'other', features: { shell_tool: true },
+    });
   });
 
   it('rejects applying Gemini CLI and returns a manual reference preview', () => {

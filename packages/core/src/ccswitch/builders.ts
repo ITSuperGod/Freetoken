@@ -30,7 +30,7 @@ export const CLIENT_METAS: ClientMeta[] = [
     id: 'codex',
     name: 'Codex CLI',
     configHint: '~/.codex/config.toml',
-    description: '写入 [model_providers.freetoken]（wire_api = "chat"），指向本地网关 /v1',
+    description: '写入 [model_providers.freetoken]（wire_api = "responses"），指向本地网关 /v1',
     gatewaySupport: 'full-chat',
   },
   {
@@ -164,7 +164,7 @@ export function buildCodexConfig(existing: unknown, input: CodexBuildInput): Rec
   providers[providerKey] = {
     name: 'Ftoken',
     base_url: `${normalizeGatewayBaseUrl(input.gatewayBaseUrl)}/v1`,
-    wire_api: 'chat',
+    wire_api: 'responses',
     experimental_bearer_token: input.token,
   };
   base.model_provider = providerKey;
@@ -179,9 +179,13 @@ export function removeCodexConfig(existing: unknown): Record<string, unknown> {
   if (isPlainObject(base.model_providers)) {
     const providers = { ...(base.model_providers as Record<string, unknown>) };
     delete providers[providerKey];
-    base.model_providers = providers;
+    if (Object.keys(providers).length) base.model_providers = providers;
+    else delete base.model_providers;
   }
-  if (base.model_provider === providerKey) delete base.model_provider;
+  if (base.model_provider === providerKey) {
+    delete base.model_provider;
+    if (base.model === 'ft-auto') delete base.model;
+  }
   return base;
 }
 

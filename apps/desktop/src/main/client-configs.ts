@@ -21,6 +21,8 @@ import type { AppDatabase } from './db';
 import type { SettingsService } from './settings';
 
 const APPLIED_KEY = 'clients.applied';
+type CodexDefaults = { model?: string; model_provider?: string };
+type AppliedMap = Record<string, { at: number; path: string; defaults?: CodexDefaults }>;
 
 interface ClientDef {
   id: ClientId;
@@ -91,20 +93,20 @@ export class ClientConfigService {
     return this.def(clientId).resolvePath(this.homeDir);
   }
 
-  private appliedMap(): Record<string, { at: number; path: string }> {
+  private appliedMap(): AppliedMap {
     const raw = this.opts.settings.getRaw(APPLIED_KEY);
     if (!raw) return {};
     try {
-      const parsed = JSON.parse(raw) as Record<string, { at: number; path: string }>;
+      const parsed = JSON.parse(raw) as AppliedMap;
       return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
     }
   }
 
-  private setApplied(clientId: ClientId, applied: boolean): void {
+  private setApplied(clientId: ClientId, applied: boolean, defaults?: CodexDefaults): void {
     const map = this.appliedMap();
-    if (applied) map[clientId] = { at: Date.now(), path: this.filePath(clientId) };
+    if (applied) map[clientId] = { at: Date.now(), path: this.filePath(clientId), defaults };
     else delete map[clientId];
     this.opts.settings.setRaw(APPLIED_KEY, JSON.stringify(map));
   }
@@ -191,7 +193,15 @@ export class ClientConfigService {
       return mode === 'apply' ? buildClaudeSettings(existing, input) : removeClaudeSettings(existing);
     }
     if (clientId === 'codex') {
-      return mode === 'apply' ? buildCodexConfig(existing, input) : removeCodexConfig(existing);
+      if (mode === 'apply') return buildCodexConfig(existing, input);
+      const next = removeCodexConfig(existing);
+      const saved = this.appliedMap().codex;
+      if (existing.model_provider === 'freetoken' && saved?.path === this.filePath(clientId)) {
+        const defaults = saved.defaults;
+        if (defaults?.model && existing.model === 'ft-auto') next.model = defaults.model;
+        if (defaults?.model_provider) next.model_provider = defaults.model_provider;
+      }
+      return next;
     }
     return existing;
   }
@@ -234,6 +244,21 @@ export class ClientConfigService {
     const preview = this.preview(clientId, options);
     if (preview.error) throw new Error(preview.error);
     const file = preview.path;
+    // Keep only the original selectors across repeated writes, never the provider tokens.
+    let defaults: CodexDefaults | undefined;
+    if (clientId === 'codex') {
+      const before = this.parseExisting(clientId, preview.before);
+      const saved = this.appliedMap().codex;
+      if (before.model_provider === 'freetoken') {
+        if (saved?.path === file) defaults = saved.defaults;
+      } else {
+        defaults = {};
+        if (typeof before.model_provider === 'string') defaults.model_provider = before.model_provider;
+        if (typeof before.model === 'string' && (before.model !== 'ft-auto' || before.model_provider)) {
+          defaults.model = before.model;
+        }
+      }
+    }
     const willWrite = preview.changed || !preview.exists;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     let backupPath: string | null = null;
@@ -244,7 +269,7 @@ export class ClientConfigService {
     if (willWrite) {
       atomicWriteFile(file, preview.after);
     }
-    this.setApplied(clientId, true);
+    this.setApplied(clientId, true, defaults);
     return { id: clientId, path: file, changed: preview.changed || !preview.exists, backupPath, after: preview.after };
   }
 

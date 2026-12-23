@@ -80,7 +80,7 @@ describe('ccswitch builders', () => {
         freetoken: {
           name: 'Ftoken',
           base_url: `${base}/v1`,
-          wire_api: 'chat',
+          wire_api: 'responses',
           experimental_bearer_token: token,
         },
       },
