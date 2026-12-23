@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   buildClaudeSettings,
   buildCodexConfig,
+  buildCodexModelCatalog,
   buildGeminiDirectEnv,
   buildOpencodeConfig,
   CLIENT_METAS,
@@ -63,6 +64,7 @@ export interface ClientConfigBuildInput {
   token: string;
   virtualModels?: VirtualModelInfo[];
   customAliases?: CustomAlias[];
+  modelCatalogJson?: string;
   setDefaultModel?: boolean;
 }
 
@@ -91,6 +93,10 @@ export class ClientConfigService {
 
   private filePath(clientId: ClientId): string {
     return this.def(clientId).resolvePath(this.homeDir);
+  }
+
+  private codexCatalogPath(): string {
+    return path.join(this.homeDir, '.codex', 'freetoken-model-catalog.json');
   }
 
   private appliedMap(): AppliedMap {
@@ -142,6 +148,7 @@ export class ClientConfigService {
       gatewayBaseUrl: `http://127.0.0.1:${settings.gatewayPort}`,
       token: settings.gatewayToken,
       customAliases: this.opts.getCustomAliases(),
+      modelCatalogJson: this.codexCatalogPath(),
     };
   }
 
@@ -193,10 +200,11 @@ export class ClientConfigService {
       return mode === 'apply' ? buildClaudeSettings(existing, input) : removeClaudeSettings(existing);
     }
     if (clientId === 'codex') {
-      if (mode === 'apply') return buildCodexConfig(existing, input);
+      if (mode === 'apply') return buildCodexConfig(existing, { ...input, customAliases: this.opts.getCustomAliases() });
       const next = removeCodexConfig(existing);
       const saved = this.appliedMap().codex;
       if (existing.model_provider === 'freetoken' && saved?.path === this.filePath(clientId)) {
+        if (existing.model_catalog_json === this.codexCatalogPath()) delete next.model_catalog_json;
         const defaults = saved.defaults;
         if (defaults?.model && existing.model === 'ft-auto') next.model = defaults.model;
         if (defaults?.model_provider) next.model_provider = defaults.model_provider;
@@ -269,6 +277,10 @@ export class ClientConfigService {
     if (willWrite) {
       atomicWriteFile(file, preview.after);
     }
+    if (clientId === 'codex') {
+      const catalog = buildCodexModelCatalog({ customAliases: this.opts.getCustomAliases() });
+      atomicWriteFile(this.codexCatalogPath(), `${JSON.stringify(catalog, null, 2)}\n`);
+    }
     this.setApplied(clientId, true, defaults);
     return { id: clientId, path: file, changed: preview.changed || !preview.exists, backupPath, after: preview.after };
   }
@@ -290,6 +302,9 @@ export class ClientConfigService {
         fs.copyFileSync(file, backupPath);
         atomicWriteFile(file, after);
       }
+    }
+    if (clientId === 'codex' && fs.existsSync(this.codexCatalogPath())) {
+      fs.rmSync(this.codexCatalogPath(), { force: true });
     }
     this.setApplied(clientId, false);
     return { id: clientId, path: file, changed: after !== before, backupPath, after };

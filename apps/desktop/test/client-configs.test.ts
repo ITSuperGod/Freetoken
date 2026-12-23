@@ -118,12 +118,18 @@ describe('ClientConfigService', () => {
     expect(parsed.model_provider).toBe('freetoken');
     expect(parsed.model).toBe('ft-auto');
     expect(parsed.model_providers.other).toEqual({ name: 'Other' });
-    expect(parsed.model_providers.freetoken).toEqual({
+    expect(parsed.model_providers.freetoken).toMatchObject({
       name: 'Ftoken',
       base_url: 'http://127.0.0.1:19999/v1',
       wire_api: 'responses',
       experimental_bearer_token: 'ft-local-test-token',
     });
+    expect(parsed.model_catalog_json).toBe(path.join(home, '.codex', 'freetoken-model-catalog.json'));
+    const catalog = JSON.parse(fs.readFileSync(parsed.model_catalog_json, 'utf8'));
+    expect(catalog.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ slug: 'ft-auto', display_name: 'Ftoken Auto', model_provider: 'freetoken' }),
+      expect.objectContaining({ slug: 'ft-x-coding', display_name: '代码专用', model_provider: 'freetoken' }),
+    ]));
 
     clients.remove('codex');
     const removed = parseToml(fs.readFileSync(file, 'utf8')) as Record<string, any>;

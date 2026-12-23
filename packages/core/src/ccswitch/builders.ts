@@ -155,6 +155,32 @@ export interface CodexBuildInput {
   token: string;
   model?: string;
   providerKey?: string;
+  virtualModels?: VirtualModelInfo[];
+  customAliases?: CustomAlias[];
+  modelCatalogJson?: string;
+}
+
+export function buildCodexModelCatalog(input: Pick<CodexBuildInput, 'virtualModels' | 'customAliases' | 'providerKey'>): { models: Array<Record<string, unknown>> } {
+  const provider = input.providerKey ?? OPENCODE_PROVIDER_KEY;
+  const models = [
+    ...(input.virtualModels ?? BUILTIN_VIRTUAL_MODELS).map((model) => ({
+      slug: model.id,
+      display_name: model.name,
+      model_provider: provider,
+      visibility: 'list',
+      supported_in_api: true,
+      priority: 1,
+    })),
+    ...(input.customAliases ?? []).map((alias) => ({
+      slug: alias.id,
+      display_name: alias.label || alias.id,
+      model_provider: provider,
+      visibility: 'list',
+      supported_in_api: true,
+      priority: 1,
+    })),
+  ];
+  return { models };
 }
 
 export function buildCodexConfig(existing: unknown, input: CodexBuildInput): Record<string, unknown> {
@@ -169,6 +195,7 @@ export function buildCodexConfig(existing: unknown, input: CodexBuildInput): Rec
   };
   base.model_provider = providerKey;
   base.model = input.model ?? 'ft-auto';
+  if (input.modelCatalogJson) base.model_catalog_json = input.modelCatalogJson;
   base.model_providers = providers;
   return base;
 }
