@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildClaudeSettings,
   buildCodexConfig,
+  buildCodexModelCatalog,
   buildOpencodeConfig,
   buildOpencodeProvider,
   modelKeyForGateway,
@@ -84,6 +85,29 @@ describe('ccswitch builders', () => {
           experimental_bearer_token: token,
         },
       },
+    });
+  });
+
+  it('builds Codex catalog entries with reasoning metadata', () => {
+    const catalog = buildCodexModelCatalog({
+      customAliases: [{ id: 'ft-x-coding', label: 'Coding', targets: [] }],
+    });
+    const model = catalog.models.find((entry) => entry.slug === 'ft-auto');
+    expect(model).toMatchObject({
+      display_name: 'Ftoken Auto',
+      description: expect.any(String),
+      visibility: 'list',
+      supported_in_api: true,
+      default_reasoning_level: 'medium',
+      supported_reasoning_levels: [
+        { effort: 'low' },
+        { effort: 'medium' },
+        { effort: 'high' },
+      ],
+    });
+    expect(catalog.models.find((entry) => entry.slug === 'ft-x-coding')).toMatchObject({
+      display_name: 'Coding',
+      supported_reasoning_levels: expect.any(Array),
     });
   });
 

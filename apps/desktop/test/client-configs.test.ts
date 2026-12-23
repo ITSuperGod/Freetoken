@@ -127,8 +127,19 @@ describe('ClientConfigService', () => {
     expect(parsed.model_catalog_json).toBe(path.join(home, '.codex', 'freetoken-model-catalog.json'));
     const catalog = JSON.parse(fs.readFileSync(parsed.model_catalog_json, 'utf8'));
     expect(catalog.models).toEqual(expect.arrayContaining([
-      expect.objectContaining({ slug: 'ft-auto', display_name: 'Ftoken Auto', model_provider: 'freetoken' }),
-      expect.objectContaining({ slug: 'ft-x-coding', display_name: '代码专用', model_provider: 'freetoken' }),
+      expect.objectContaining({
+        slug: 'ft-auto',
+        display_name: 'Ftoken Auto',
+        model_provider: 'freetoken',
+        default_reasoning_level: 'medium',
+        supported_reasoning_levels: expect.any(Array),
+      }),
+      expect.objectContaining({
+        slug: 'ft-x-coding',
+        display_name: '代码专用',
+        model_provider: 'freetoken',
+        supported_reasoning_levels: expect.any(Array),
+      }),
     ]));
 
     clients.remove('codex');

@@ -160,24 +160,44 @@ export interface CodexBuildInput {
   modelCatalogJson?: string;
 }
 
+const CODEX_SUPPORTED_REASONING_LEVELS = [
+  { effort: 'low', description: '快速响应，使用较少推理' },
+  { effort: 'medium', description: '平衡响应速度与推理深度' },
+  { effort: 'high', description: '复杂任务使用更深推理' },
+];
+
+function buildCodexCatalogModel(input: {
+  slug: string;
+  displayName: string;
+  description?: string;
+  provider: string;
+}): Record<string, unknown> {
+  return {
+    slug: input.slug,
+    display_name: input.displayName,
+    description: input.description || input.displayName,
+    model_provider: input.provider,
+    visibility: 'list',
+    supported_in_api: true,
+    priority: 1,
+    default_reasoning_level: 'medium',
+    supported_reasoning_levels: CODEX_SUPPORTED_REASONING_LEVELS,
+  };
+}
+
 export function buildCodexModelCatalog(input: Pick<CodexBuildInput, 'virtualModels' | 'customAliases' | 'providerKey'>): { models: Array<Record<string, unknown>> } {
   const provider = input.providerKey ?? OPENCODE_PROVIDER_KEY;
   const models = [
-    ...(input.virtualModels ?? BUILTIN_VIRTUAL_MODELS).map((model) => ({
+    ...(input.virtualModels ?? BUILTIN_VIRTUAL_MODELS).map((model) => buildCodexCatalogModel({
       slug: model.id,
-      display_name: model.name,
-      model_provider: provider,
-      visibility: 'list',
-      supported_in_api: true,
-      priority: 1,
+      displayName: model.name,
+      description: model.description,
+      provider,
     })),
-    ...(input.customAliases ?? []).map((alias) => ({
+    ...(input.customAliases ?? []).map((alias) => buildCodexCatalogModel({
       slug: alias.id,
-      display_name: alias.label || alias.id,
-      model_provider: provider,
-      visibility: 'list',
-      supported_in_api: true,
-      priority: 1,
+      displayName: alias.label || alias.id,
+      provider,
     })),
   ];
   return { models };
