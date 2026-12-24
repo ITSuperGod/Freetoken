@@ -387,7 +387,7 @@ export function SettingsPage() {
               从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次。新版本优先使用文件级差异热更新：只下载并替换变更文件，下载优先走镜像加速站并自动回退 GitHub 直连，校验后自动重启生效。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.6.5'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.6.6'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">

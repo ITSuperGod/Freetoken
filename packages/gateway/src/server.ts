@@ -282,6 +282,7 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
 
     if (!result.stream) {
       const { response } = openAIToResponsesResponse(result.body ?? {}, result.canonicalModel);
+      if (response.error) return openaiError(502, response.error.message, response.error.code);
       return jsonResponse(response, 200, result.headers);
     }
 
@@ -307,19 +308,12 @@ export function createGatewayApp(runtime: GatewayRuntime): Hono {
             totalTokens: 0,
             cachedTokens: 0,
           };
-          send(translator.finish(usage, finishReason));
+          if (!c.req.raw.signal.aborted) send(translator.finish(usage, finishReason));
         } catch {
-          // 流中断：仍然发送 completed 以便客户端收尾
-          const usage = result.usageBox.usage ?? {
-            promptTokens: 0,
-            completionTokens: 0,
-            totalTokens: 0,
-            cachedTokens: 0,
-          };
           try {
-            send(translator.finish(usage, finishReason));
+            if (!c.req.raw.signal.aborted) send(translator.fail('Ftoken: upstream stream interrupted'));
           } catch {
-            // ignore
+            // Client disconnected.
           }
         } finally {
           try {

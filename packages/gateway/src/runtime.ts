@@ -171,6 +171,7 @@ function extractErrorMessage(text: string): string {
 export async function* parseOpenAISSE(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
+  strict = false,
 ): AsyncGenerator<Record<string, unknown>, void, unknown> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -190,8 +191,10 @@ export async function* parseOpenAISSE(
     if (data === '[DONE]') return 'done';
     try {
       const parsed = JSON.parse(data) as unknown;
+      if (strict && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) throw new Error();
       return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
     } catch {
+      if (strict) throw new Error('Invalid upstream SSE data');
       return null;
     }
   };
@@ -733,7 +736,11 @@ export class GatewayRuntime {
       const chunks = (async function* (): AsyncGenerator<Record<string, unknown>, void, unknown> {
         let abortedByClient = false;
         try {
-          for await (const chunk of parseOpenAISSE(upstreamBody, meta.signal)) {
+          const codex = meta.inbound === 'responses';
+          for await (const chunk of parseOpenAISSE(upstreamBody, meta.signal, codex)) {
+            if (codex && (chunk.error || chunk.type === 'error' || chunk.type === 'response.failed')) {
+              throw new Error('Upstream SSE error');
+            }
             sawChunk = true;
             if (chunk.model !== undefined) chunk.model = canonicalModel;
             if (chunk.usage) {
@@ -750,7 +757,8 @@ export class GatewayRuntime {
           completedNormally = true;
         } catch (err) {
           const name = (err as { name?: string })?.name;
-          abortedByClient = meta.signal?.aborted === true || name === 'AbortError';
+          abortedByClient = meta.signal?.aborted === true || (meta.inbound !== 'responses' && name === 'AbortError');
+          if (meta.inbound === 'responses') throw err;
           if (!abortedByClient) {
             emit({
               type: 'log',
@@ -773,10 +781,10 @@ export class GatewayRuntime {
           usageBox.estimated = estimated;
           usageBox.finished = true;
 
-          const failedMidStream = !completedNormally && !abortedByClient && !sawChunk;
+          const failedMidStream = !completedNormally && !abortedByClient && (!sawChunk || meta.inbound === 'responses');
           slot.finish(abortedByClient ? 499 : completedNormally ? 200 : 502, usage.totalTokens);
           if (failedMidStream) {
-            engine.recordFailure(target, { status: 502, message: 'stream interrupted before first chunk' });
+            engine.recordFailure(target, { status: 502, message: 'upstream stream interrupted' });
           } else {
             engine.recordSuccess(target, { usageTokens: usage.totalTokens, sessionKey });
           }

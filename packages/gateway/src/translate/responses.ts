@@ -111,6 +111,8 @@ export function responsesRequestToOpenAI(req: ResponsesRequest): Record<string, 
     if (tools.length > 0) body.tools = tools;
   }
 
+  if (!body.tools) return body;
+  if (typeof req.parallel_tool_calls === 'boolean') body.parallel_tool_calls = req.parallel_tool_calls;
   const tc = req.tool_choice;
   if (typeof tc === 'string') body.tool_choice = tc;
   else if (tc && typeof tc === 'object') {
@@ -147,12 +149,12 @@ export interface ResponsesObject {
   id: string;
   object: 'response';
   created_at: number;
-  status: 'completed' | 'in_progress';
+  status: 'completed' | 'in_progress' | 'failed' | 'incomplete';
   model: string;
   output: ResponsesOutputItem[];
   usage: ResponsesUsage | null;
-  error: null;
-  incomplete_details: null;
+  error: { code: string; message: string } | null;
+  incomplete_details: { reason: string } | null;
   instructions?: string | null;
   parallel_tool_calls?: boolean;
 }
@@ -193,6 +195,28 @@ export function usageFromOpenAI(openai: Record<string, unknown>, messages: unkno
   };
 }
 
+function incompleteReason(reason: string | null) {
+  return reason === 'length' ? 'max_output_tokens' : reason === 'content_filter' ? 'content_filter' : null;
+}
+
+function assistantText(msg: Record<string, unknown>): string {
+  if (typeof msg.content === 'string' && msg.content) return msg.content;
+  if (Array.isArray(msg.content)) return msg.content.map(part =>
+    ['text', 'output_text'].includes(part?.type) && typeof part.text === 'string' ? part.text : '',
+  ).join('');
+  return typeof msg.refusal === 'string' ? msg.refusal : '';
+}
+
+function validCall(name: string, args: string): boolean {
+  if (!name.trim()) return false;
+  try {
+    const obj = JSON.parse(args || '{}');
+    return !!obj && typeof obj === 'object' && !Array.isArray(obj);
+  } catch {
+    return false;
+  }
+}
+
 export function openAIToResponsesResponse(
   openai: Record<string, unknown>,
   model: string,
@@ -201,7 +225,9 @@ export function openAIToResponsesResponse(
   const choice = choices[0] ?? {};
   const message = (choice.message ?? {}) as Record<string, unknown>;
   const output: ResponsesOutputItem[] = [];
-  const text = typeof message.content === 'string' ? message.content : '';
+  const text = assistantText(message);
+  const reason = String(choice.finish_reason ?? 'stop');
+  const incomplete = incompleteReason(reason);
   if (text !== '') {
     output.push({
       id: newId('msg'),
@@ -219,19 +245,13 @@ export function openAIToResponsesResponse(
       type: 'function_call',
       status: 'completed',
       call_id: String(call.id ?? newId('call')),
-      name: String(fn.name ?? 'tool'),
+      name: typeof fn.name === 'string' ? fn.name : '',
       arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
     });
   }
-  if (output.length === 0) {
-    output.push({
-      id: newId('msg'),
-      type: 'message',
-      status: 'completed',
-      role: 'assistant',
-      content: [{ type: 'output_text', text: '', annotations: [] }],
-    });
-  }
+  const invalid = openai.error || !['stop', 'tool_calls', 'function_call'].includes(reason)
+    || (!toolCalls.length && (!text.trim() || reason !== 'stop'))
+    || output.some(item => item.type === 'function_call' && !validCall(item.name ?? '', item.arguments ?? ''));
   const usage = normalizeOpenAIUsage(openai.usage) ?? {
     promptTokens: 0,
     completionTokens: 0,
@@ -242,12 +262,12 @@ export function openAIToResponsesResponse(
     id: newId('resp'),
     object: 'response',
     created_at: Math.floor(Date.now() / 1000),
-    status: 'completed',
+    status: incomplete ? 'incomplete' : invalid ? 'failed' : 'completed',
     model,
-    output,
+    output: incomplete || invalid ? [] : output,
     usage: toResponsesUsage(usage),
-    error: null,
-    incomplete_details: null,
+    error: !incomplete && invalid ? { code: 'server_error', message: 'No usable upstream response or invalid tool call' } : null,
+    incomplete_details: incomplete ? { reason: incomplete } : null,
   };
   return { response, usage, finishReason: String(choice.finish_reason ?? 'stop') };
 }
@@ -255,6 +275,7 @@ export function openAIToResponsesResponse(
 export interface ResponsesStreamTranslator {
   push(chunk: Record<string, unknown>): string[];
   finish(usage: TokenUsage, finishReason: string | null): string[];
+  fail(message: string): string[];
 }
 
 /** 将 OpenAI chat.completion.chunk 流转换为 Responses API SSE 事件流（response.* 事件）。 */
@@ -280,7 +301,7 @@ export function createResponsesStreamTranslator(model: string): ResponsesStreamT
   }
   let textItem: TextItem | null = null;
   const toolItems = new Map<number, ToolItem>();
-  const completedOutputIndexes: number[] = [];
+  let upstreamError = false;
 
   const out: string[] = [];
   const emit = (type: string, fields: Record<string, unknown>): void => {
@@ -308,12 +329,14 @@ export function createResponsesStreamTranslator(model: string): ResponsesStreamT
   return {
     push(chunk: Record<string, unknown>): string[] {
       out.length = 0;
+      if (finished) return out;
       start();
+      if (chunk.error || chunk.type === 'error' || chunk.type === 'response.failed') upstreamError = true;
       const choices = Array.isArray(chunk.choices) ? (chunk.choices as Array<Record<string, unknown>>) : [];
       const choice = choices[0];
       if (!choice) return out;
-      const delta = (choice.delta ?? {}) as Record<string, unknown>;
-      const content = typeof delta.content === 'string' ? delta.content : '';
+      const delta = (choice.delta ?? choice.message ?? {}) as Record<string, unknown>;
+      const content = assistantText(delta);
       if (content !== '') {
         if (!textItem) {
           textItem = { itemId: newId('msg'), outputIndex: nextOutputIndex++, text: '' };
@@ -351,57 +374,58 @@ export function createResponsesStreamTranslator(model: string): ResponsesStreamT
         if (!tool) {
           tool = {
             itemId: newId('fc'),
-            outputIndex: nextOutputIndex++,
+            outputIndex: -1,
             callId: typeof tc.id === 'string' && tc.id ? tc.id : newId('call'),
             name: typeof fn.name === 'string' ? fn.name : '',
             args: '',
           };
           toolItems.set(idx, tool);
-          emit('response.output_item.added', {
-            output_index: tool.outputIndex,
-            item: {
-              id: tool.itemId,
-              type: 'function_call',
-              status: 'in_progress',
-              call_id: tool.callId,
-              name: tool.name,
-              arguments: '',
-            },
-          });
+        } else {
+          if (typeof tc.id === 'string' && tc.id) tool.callId = tc.id;
+          if (typeof fn.name === 'string' && fn.name !== tool.name) tool.name += fn.name;
         }
-        const argsDelta = typeof fn.arguments === 'string' ? fn.arguments : '';
-        if (argsDelta !== '') {
-          tool.args += argsDelta;
-          emit('response.function_call_arguments.delta', {
-            item_id: tool.itemId,
-            output_index: tool.outputIndex,
-            delta: argsDelta,
-          });
-        }
+        if (typeof fn.arguments === 'string') tool.args += fn.arguments;
+        else if (fn.arguments != null) tool.args += JSON.stringify(fn.arguments);
       }
-
       return out;
     },
 
-    finish(usage: TokenUsage, _finalFinishReason: string | null): string[] {
+    fail(message: string): string[] {
       out.length = 0;
       if (finished) return out;
       finished = true;
       start();
-      if (!textItem && toolItems.size === 0) {
-        textItem = { itemId: newId('msg'), outputIndex: nextOutputIndex++, text: '' };
-        emit('response.output_item.added', {
-          output_index: textItem.outputIndex,
-          item: { id: textItem.itemId, type: 'message', status: 'in_progress', role: 'assistant', content: [] },
-        });
-        emit('response.content_part.added', {
-          item_id: textItem.itemId,
-          output_index: textItem.outputIndex,
-          content_index: 0,
-          part: { type: 'output_text', text: '', annotations: [] },
-        });
-      }
+      emit('response.failed', { response: {
+        ...baseResponse('in_progress'), status: 'failed', error: { code: 'server_error', message },
+      } });
+      return out;
+    },
 
+    finish(usage: TokenUsage, reason: string | null): string[] {
+      out.length = 0;
+      if (finished) return out;
+      if (upstreamError) return this.fail('Upstream returned a stream error');
+      const incomplete = incompleteReason(reason);
+      if (incomplete) {
+        start();
+        finished = true;
+        emit('response.incomplete', { response: {
+          ...baseResponse('in_progress'), status: 'incomplete', usage: toResponsesUsage(usage),
+          incomplete_details: { reason: incomplete },
+        } });
+        return out;
+      }
+      if (!reason || !['stop', 'tool_calls', 'function_call'].includes(reason)) {
+        return this.fail('Upstream stream ended without a valid finish reason');
+      }
+      if (!toolItems.size && (!textItem?.text.trim() || reason !== 'stop')) {
+        return this.fail('Upstream returned no assistant text or usable tool call');
+      }
+      if ([...toolItems.values()].some(t => !validCall(t.name, t.args))) {
+        return this.fail('Upstream returned an invalid tool name or incomplete arguments');
+      }
+      finished = true;
+      start();
       const output: ResponsesOutputItem[] = [];
       const emitText = (item: TextItem): void => {
         emit('response.output_text.done', {
@@ -424,11 +448,21 @@ export function createResponsesStreamTranslator(model: string): ResponsesStreamT
           content: [{ type: 'output_text', text: item.text, annotations: [] }],
         };
         output.push(finalItem);
-        completedOutputIndexes.push(item.outputIndex);
+        Object.assign(finalItem, { phase: toolItems.size ? 'commentary' : 'final_answer' });
         emit('response.output_item.done', { output_index: item.outputIndex, item: finalItem });
       };
       if (textItem) emitText(textItem);
       for (const tool of toolItems.values()) {
+        // Wait for fragmented names and validate all calls before exposing any executable item.
+        tool.outputIndex = nextOutputIndex++;
+        tool.args ||= '{}';
+        emit('response.output_item.added', {
+          output_index: tool.outputIndex,
+          item: { id: tool.itemId, type: 'function_call', status: 'in_progress', call_id: tool.callId, name: tool.name, arguments: '' },
+        });
+        emit('response.function_call_arguments.delta', {
+          item_id: tool.itemId, output_index: tool.outputIndex, delta: tool.args,
+        });
         emit('response.function_call_arguments.done', {
           item_id: tool.itemId,
           output_index: tool.outputIndex,
@@ -444,7 +478,7 @@ export function createResponsesStreamTranslator(model: string): ResponsesStreamT
           arguments: tool.args,
         };
         output.push(finalItem);
-        completedOutputIndexes.push(tool.outputIndex);
+
         emit('response.output_item.done', { output_index: tool.outputIndex, item: finalItem });
       }
 

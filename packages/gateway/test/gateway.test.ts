@@ -723,6 +723,47 @@ describe('OpenAI Responses API compatibility', () => {
     expect(sent.tools[0].function.name).toBe('calc');
   });
 
+  async function codexStream(parts: unknown[]) {
+    const { app, fetchMock } = setup({ providers, customAliases: [], mode: 'free' });
+    fetchMock.mockResolvedValueOnce(new Response(sseStream(parts), { headers: { 'content-type': 'text/event-stream' } }));
+    const res = await app.request('/v1/responses', {
+      method: 'POST', headers: authHeaders, body: JSON.stringify({ model: 'ft-auto', input: 'hi', stream: true }),
+    });
+    return res.text();
+  }
+
+  it('never completes empty, broken or unusable Codex turns', async () => {
+    for (const parts of [
+      ['[DONE]'], [streamChunk({ reasoning_content: 'only' }, 'stop')],
+      [streamChunk({ content: 'partial' })], [streamChunk({ content: 'partial' }), { error: { message: 'broken' } }],
+      [streamChunk({ tool_calls: [{ function: { arguments: '{}' } }] }, 'tool_calls')],
+      [streamChunk({ tool_calls: [{ function: { name: 'calc', arguments: '{' } }] }, 'tool_calls')],
+    ]) {
+      const text = await codexStream(parts);
+      expect(text).toContain('event: response.failed');
+      expect(text).not.toContain('event: response.completed');
+      expect(text).not.toContain('event: response.output_item.done');
+    }
+  });
+
+  it('reports truncated turns without dispatching partial calls', async () => {
+    const text = await codexStream([streamChunk({ content: 'partial' }, 'length')]);
+    expect(text).toContain('event: response.incomplete');
+    expect(text).toContain('max_output_tokens');
+    expect(text).not.toContain('event: response.completed');
+  });
+
+  it('restores fragmented names and arguments for tool-only turns', async () => {
+    const text = await codexStream([
+      streamChunk({ tool_calls: [{ index: 0, id: 'call_x', function: { name: 'ca', arguments: '{' } }] }),
+      streamChunk({ tool_calls: [{ index: 0, function: { name: 'lc', arguments: '}' } }] }, 'tool_calls'), '[DONE]',
+    ]);
+    expect(text).toContain('event: response.completed');
+    expect(text).toContain('"name":"calc"');
+    expect(text).toContain('"call_id":"call_x"');
+    expect(text).toContain('"arguments":"{}"');
+  });
+
   it('translates streaming responses into response.* SSE events', async () => {
     const { app, fetchMock } = setup({ providers, customAliases: [], mode: 'free' });
     fetchMock.mockResolvedValueOnce(
