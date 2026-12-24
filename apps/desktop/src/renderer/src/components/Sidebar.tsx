@@ -203,7 +203,7 @@ export function Sidebar() {
             <span className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">{updateBadge}</span>
           </button>
         ) : null}
-        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.6.3'} · 本地网关</div>
+        <div className="px-1 text-[10px] text-slate-400">v{info?.version ?? '0.6.4'} · 本地网关</div>
       </div>
     </aside>
   );
