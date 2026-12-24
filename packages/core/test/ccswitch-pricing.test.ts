@@ -92,6 +92,15 @@ describe('ccswitch builders', () => {
     const catalog = buildCodexModelCatalog({
       customAliases: [{ id: 'ft-x-coding', label: 'Coding', targets: [] }],
     });
+    for (const entry of catalog.models) {
+      expect(entry).toMatchObject({
+        shell_type: 'unified_exec',
+        support_verbosity: false,
+        truncation_policy: { mode: 'tokens', limit: 10000 },
+        experimental_supported_tools: [],
+        base_instructions: expect.any(String),
+      });
+    }
     const model = catalog.models.find((entry) => entry.slug === 'ft-auto');
     expect(model).toMatchObject({
       display_name: 'Ftoken Auto',

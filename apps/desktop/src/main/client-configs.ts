@@ -274,15 +274,20 @@ export class ClientConfigService {
       backupPath = `${file}.freetoken-${this.backupSuffix()}.bak`;
       fs.copyFileSync(file, backupPath);
     }
+    // Publish the catalog before config.toml references it, even on a catalog-only repair.
+    let catalogChanged = false;
+    if (clientId === 'codex') {
+      const catalog = buildCodexModelCatalog({ customAliases: this.opts.getCustomAliases() });
+      const catalogPath = this.codexCatalogPath();
+      const content = `${JSON.stringify(catalog, null, 2)}\n`;
+      catalogChanged = !fs.existsSync(catalogPath) || fs.readFileSync(catalogPath, 'utf8') !== content;
+      if (catalogChanged) atomicWriteFile(catalogPath, content);
+    }
     if (willWrite) {
       atomicWriteFile(file, preview.after);
     }
-    if (clientId === 'codex') {
-      const catalog = buildCodexModelCatalog({ customAliases: this.opts.getCustomAliases() });
-      atomicWriteFile(this.codexCatalogPath(), `${JSON.stringify(catalog, null, 2)}\n`);
-    }
     this.setApplied(clientId, true, defaults);
-    return { id: clientId, path: file, changed: preview.changed || !preview.exists, backupPath, after: preview.after };
+    return { id: clientId, path: file, changed: willWrite || catalogChanged, backupPath, after: preview.after };
   }
 
   remove(clientId: ClientId): ClientApplyResult {

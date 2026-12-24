@@ -180,6 +180,13 @@ function buildCodexCatalogModel(input: {
     visibility: 'list',
     supported_in_api: true,
     priority: 1,
+    // Codex validates every ModelInfo at startup, including aliases.
+    shell_type: 'unified_exec',
+    support_verbosity: false,
+    truncation_policy: { mode: 'tokens', limit: 10000 },
+    experimental_supported_tools: [],
+    base_instructions: 'You are a coding assistant. Help the user complete their task accurately and safely.',
+    supports_reasoning_summaries: false,
     default_reasoning_level: 'medium',
     supported_reasoning_levels: CODEX_SUPPORTED_REASONING_LEVELS,
   };

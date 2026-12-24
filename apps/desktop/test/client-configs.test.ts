@@ -131,6 +131,11 @@ describe('ClientConfigService', () => {
         slug: 'ft-auto',
         display_name: 'Ftoken Auto',
         model_provider: 'freetoken',
+        shell_type: 'unified_exec',
+        support_verbosity: false,
+        truncation_policy: { mode: 'tokens', limit: 10000 },
+        experimental_supported_tools: [],
+        base_instructions: expect.any(String),
         default_reasoning_level: 'medium',
         supported_reasoning_levels: expect.any(Array),
       }),
@@ -148,6 +153,25 @@ describe('ClientConfigService', () => {
     expect(removed.model_providers.other).toEqual({ name: 'Other' });
     expect(removed.model_provider).toBeUndefined();
     expect(removed.model).toBeUndefined();
+  });
+
+  it('repairs a stale Codex model catalog even when config.toml is already current', () => {
+    clients.apply('codex');
+    const config = parseToml(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8')) as Record<string, any>;
+    const catalogPath = config.model_catalog_json as string;
+    fs.writeFileSync(catalogPath, JSON.stringify({ models: [{ slug: 'ft-auto' }] }));
+
+    const result = clients.apply('codex');
+    const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+    expect(result.changed).toBe(true);
+    expect(catalog.models[0]).toMatchObject({
+      slug: 'ft-auto',
+      shell_type: 'unified_exec',
+      support_verbosity: false,
+      truncation_policy: { mode: 'tokens', limit: 10000 },
+      experimental_supported_tools: [],
+      base_instructions: expect.any(String),
+    });
   });
 
   it('upgrades legacy Codex chat configs and removes the managed default', () => {
