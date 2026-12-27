@@ -164,14 +164,15 @@ describe('upstream protection', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('limits attempts, opens the circuit and blocks restricted plans', async () => {
+  it('limits attempts, allows manual probes during local pauses and blocks restricted plans', async () => {
     const providers = ['a','b','c','d'].map(id => make(id, { account: 'group' }));
     const { runtime, fetchMock } = setup({ providers, mode: 'normal', customAliases: [] });
     fetchMock.mockImplementation(() => new Response('unavailable', { status: 503 }));
     expect(await runtime.chatCompletion(body, meta)).toMatchObject({ attempts: 3, status: 503 });
-    expect((await runtime.probe(providers[3]!, 'd')).status).toBe(429);
+    expect((await runtime.chatCompletion(body, meta)).status).toBe(429);
+    expect((await runtime.probe(providers[3]!, 'd')).status).toBe(503);
     expect((await runtime.probe(make('x', { plan: 'restricted' }), 'x')).status).toBe(403);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
 

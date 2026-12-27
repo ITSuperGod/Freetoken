@@ -95,6 +95,9 @@ export function SettingsPage() {
   const patch = (p: Partial<AppSettings>) => setForm((f) => (f ? { ...f, ...p } : f));
 
   const validate = (): string | null => {
+    if ([form.networkCooldownSeconds, form.serverCooldownSeconds].some(v => !Number.isInteger(v) || v < 1 || v > 300)) {
+      return '冷却时间需为 1–300 秒的整数';
+    }
     const port = Number(form.gatewayPort);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) return '本地网关端口需为 1024–65535 之间的整数';
     const min = Number(form.syncIntervalMinutes);
@@ -112,6 +115,9 @@ export function SettingsPage() {
       return;
     }
     save.mutate({
+      transientCooldownEnabled: form.transientCooldownEnabled,
+      networkCooldownSeconds: form.networkCooldownSeconds,
+      serverCooldownSeconds: form.serverCooldownSeconds,
       gatewayToken: form.gatewayToken.trim(),
       mode: form.mode,
       gatewayPort: Number(form.gatewayPort),
@@ -186,6 +192,9 @@ export function SettingsPage() {
           return;
         }
         await api.settings.update({
+          transientCooldownEnabled: form.transientCooldownEnabled,
+          networkCooldownSeconds: form.networkCooldownSeconds,
+          serverCooldownSeconds: form.serverCooldownSeconds,
           gatewayToken: form.gatewayToken.trim(),
           gatewayPort: Number(form.gatewayPort),
           syncIntervalMinutes: Number(form.syncIntervalMinutes),
@@ -361,6 +370,23 @@ export function SettingsPage() {
             </div>
             <Switch checked={form.autoStartGateway} onChange={(v) => patch({ autoStartGateway: v })} label="自动启动网关" />
           </div>
+          <div className="space-y-3 rounded-lg border border-line bg-panel2/40 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-medium text-fg">模型故障冷却</div>
+                <p className="mt-1 text-[11px] text-muted">同一模型连续 3 次网络或 5xx 错误后暂停。上游限流、额度和凭据限制始终生效。</p>
+              </div>
+              <Switch checked={form.transientCooldownEnabled} onChange={v => patch({ transientCooldownEnabled: v })} label="模型故障冷却" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="网络故障（秒）" hint="1–300 秒，默认 5 秒">
+                <Input type="number" min={1} max={300} disabled={!form.transientCooldownEnabled} value={form.networkCooldownSeconds || ''} onChange={e => patch({ networkCooldownSeconds: Number(e.target.value) })} />
+              </Field>
+              <Field label="服务端故障（秒）" hint="默认 30 秒，继续失败时递增，最长 300 秒">
+                <Input type="number" min={1} max={300} disabled={!form.transientCooldownEnabled} value={form.serverCooldownSeconds || ''} onChange={e => patch({ serverCooldownSeconds: Number(e.target.value) })} />
+              </Field>
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" loading={restarting} onClick={() => void restartGateway()}>
               <RefreshCw className="h-3.5 w-3.5" /> 保存并重启网关
@@ -387,7 +413,7 @@ export function SettingsPage() {
               从 GitHub Releases 获取最新版本信息；启动后自动检查一次并每 6 小时检查一次。新版本优先使用文件级差异热更新：只下载并替换变更文件，下载优先走镜像加速站并自动回退 GitHub 直连，校验后自动重启生效。
             </p>
           </div>
-          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.6.6'}</Badge>
+          <Badge variant={updateState?.hasUpdate ? 'warn' : 'muted'}>当前 v{info?.version ?? '0.6.7'}</Badge>
         </CardHeader>
         <CardContent className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">

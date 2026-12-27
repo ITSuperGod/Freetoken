@@ -27,6 +27,9 @@ export interface AppInfo {
 }
 
 export interface AppSettings {
+  transientCooldownEnabled: boolean;
+  networkCooldownSeconds: number;
+  serverCooldownSeconds: number;
   /** 本地网关 Token（ft-local-xxx），给 OpenCode/Claude Code/Codex 使用 */
   gatewayToken: string;
   mode: RoutingMode;

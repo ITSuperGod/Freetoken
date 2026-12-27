@@ -70,6 +70,7 @@ export interface TargetRuntimeState {
   cooldownUntil: number | null;
   cooldownReason: CooldownReason | null;
   failureCount: number;
+  transientFailures?: number;
   credentialInvalid: boolean;
   credentialInvalidAt: number | null;
   quota: QuotaState | null;

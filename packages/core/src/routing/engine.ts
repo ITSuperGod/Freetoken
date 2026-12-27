@@ -5,6 +5,7 @@ import type { QuotaState, RuntimeStateMap, TargetRuntimeState } from '../usage';
 import { nextResetAt, normalizeResetPeriod } from './time';
 
 export interface RoutingEngineOptions {
+  transientCooldown?: () => { enabled: boolean; networkSeconds: number; serverSeconds: number } | undefined;
   now?: () => number;
   stickyEnabled?: boolean;
   stickyTtlMs?: number;
@@ -73,6 +74,7 @@ export class RoutingEngine {
   private readonly maxRateLimitCooldownMs: number;
   private readonly serverErrorCooldownMs: number;
   private readonly networkCooldownMs: number;
+  private readonly transientCooldown: RoutingEngineOptions['transientCooldown'];
   private readonly notFoundCooldownMs: number;
   private readonly quotaFallbackCooldownMs: number;
 
@@ -86,7 +88,8 @@ export class RoutingEngine {
     this.rateLimitCooldownMs = options.rateLimitCooldownMs ?? 60_000;
     this.maxRateLimitCooldownMs = options.maxRateLimitCooldownMs ?? 6 * 60 * 60_000;
     this.serverErrorCooldownMs = options.serverErrorCooldownMs ?? 30_000;
-    this.networkCooldownMs = options.networkCooldownMs ?? 15_000;
+    this.networkCooldownMs = options.networkCooldownMs ?? 5_000;
+    this.transientCooldown = options.transientCooldown;
     this.notFoundCooldownMs = options.notFoundCooldownMs ?? 5 * 60_000;
     this.quotaFallbackCooldownMs = options.quotaFallbackCooldownMs ?? 24 * 60 * 60_000;
   }
@@ -181,6 +184,7 @@ export class RoutingEngine {
     if (state.credentialInvalid) {
       return { available: false, reason: 'credential', until: null };
     }
+    this.clearDisabledCooldown(state);
     if (state.cooldownUntil !== null) {
       if (state.cooldownUntil > now) {
         return {
@@ -247,6 +251,7 @@ export class RoutingEngine {
     state.cooldownUntil = null;
     state.cooldownReason = null;
     state.failureCount = 0;
+    state.transientFailures = 0;
     state.credentialInvalid = false;
     state.credentialInvalidAt = null;
     state.lastError = null;
@@ -287,6 +292,9 @@ export class RoutingEngine {
     const messageText = `${info.message ?? ''} ${info.errorCode ?? ''}`;
     const quotaLike = status === 402 || (status !== 401 && status !== 403 && QUOTA_LIKE_RE.test(messageText));
 
+    const transient = !quotaLike && (status === null || status >= 500);
+    const policy = this.transientCooldown?.();
+    state.transientFailures = transient && policy?.enabled !== false ? (state.transientFailures ?? 0) + 1 : 0;
     if (quotaLike) {
       state.failureCount += 1;
       const quota = this.ensureQuota(state, target.quota, now) ?? defaultQuota(now);
@@ -322,13 +330,12 @@ export class RoutingEngine {
     } else if (status === 404) {
       state.cooldownUntil = now + this.notFoundCooldownMs;
       state.cooldownReason = 'not_found';
-    } else if (status !== null && status >= 500) {
-      const backoff = Math.min(this.serverErrorCooldownMs * 2 ** Math.min(state.failureCount - 1, 3), 5 * 60_000);
-      state.cooldownUntil = now + backoff;
-      state.cooldownReason = 'server_error';
-    } else if (status === null) {
-      state.cooldownUntil = now + this.networkCooldownMs;
-      state.cooldownReason = 'network';
+    } else if (state.transientFailures >= 3 && (state.cooldownReason === null || state.cooldownReason === 'network' || state.cooldownReason === 'server_error')) {
+      const base = policy ? policy.serverSeconds * 1000 : this.serverErrorCooldownMs;
+      const network = policy ? policy.networkSeconds * 1000 : this.networkCooldownMs;
+      const backoff = Math.min(base * 2 ** Math.min(state.transientFailures - 3, 3), 300_000);
+      state.cooldownUntil = now + (status === null ? network : backoff);
+      state.cooldownReason = status === null ? 'network' : 'server_error';
     }
     return state;
   }
@@ -343,6 +350,7 @@ export class RoutingEngine {
     state.credentialInvalid = false;
     state.credentialInvalidAt = null;
     state.failureCount = 0;
+    state.transientFailures = 0;
     state.lastError = null;
     if (state.quota) {
       if (options.clearQuotaUsed) {
@@ -414,9 +422,19 @@ export class RoutingEngine {
     else this.sticky.clear();
   }
 
+  private clearDisabledCooldown(state: TargetRuntimeState): void {
+    if (this.transientCooldown?.()?.enabled !== false) return;
+    state.transientFailures = 0;
+    if (state.cooldownReason === 'network' || state.cooldownReason === 'server_error') {
+      state.cooldownReason = null;
+      state.cooldownUntil = null;
+    }
+  }
+
   snapshotState(): RuntimeStateMap {
     const copy: RuntimeStateMap = {};
     for (const [key, state] of Object.entries(this.states)) {
+      this.clearDisabledCooldown(state);
       copy[key] = {
         ...state,
         quota: state.quota ? { ...state.quota } : null,

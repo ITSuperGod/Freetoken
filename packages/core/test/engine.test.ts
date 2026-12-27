@@ -162,6 +162,10 @@ describe('RoutingEngine', () => {
     let now = 1_700_000_000_000;
     const engine = new RoutingEngine({ now: () => now });
     const [freeA] = candidates('ft-free');
+    for (const status of [null, 502]) {
+      engine.recordFailure(freeA!, { status });
+      expect(engine.evaluate(freeA!).available).toBe(true);
+    }
     engine.recordFailure(freeA!, { status: 503, message: 'unavailable' });
     expect(engine.getState(targetKey(freeA!))!.cooldownUntil).toBe(now + 30_000);
     now += 31_000;
@@ -170,7 +174,25 @@ describe('RoutingEngine', () => {
     now += 61_000;
     engine.recordFailure(freeA!, { status: null, message: 'ECONNRESET' });
     expect(engine.getState(targetKey(freeA!))!.cooldownReason).toBe('network');
-    expect(engine.getState(targetKey(freeA!))!.cooldownUntil).toBe(now + 15_000);
+    expect(engine.getState(targetKey(freeA!))!.cooldownUntil).toBe(now + 5_000);
+  });
+
+  it('resets the streak on success and preserves upstream limits when disabled', () => {
+    const policy = { enabled: true, networkSeconds: 9, serverSeconds: 10 };
+    const engine = new RoutingEngine({ now: () => 100, transientCooldown: () => policy });
+    const target = candidates('ft-free')[0]!;
+    const fail = () => engine.recordFailure(target, { status: null });
+    fail(); fail();
+    engine.recordSuccess(target);
+    fail();
+    expect(fail().cooldownUntil).toBeNull();
+    expect(fail().cooldownUntil).toBe(9100);
+    policy.enabled = false;
+    expect(engine.evaluate(target).available).toBe(true);
+    fail(); fail();
+    expect(fail().cooldownUntil).toBeNull();
+    engine.recordFailure(target, { status: 429, retryAfterMs: 6000 });
+    expect(engine.evaluate(target)).toMatchObject({ available: false, until: 6100 });
   });
 
   it('does not cool down on ordinary 400 client errors', () => {

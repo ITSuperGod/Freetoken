@@ -82,6 +82,7 @@ export function registerIpc(deps: IpcDeps): void {
     const before = settings.get();
     const allowed: Array<keyof AppSettings> = [
       'gatewayToken',
+      'transientCooldownEnabled', 'networkCooldownSeconds', 'serverCooldownSeconds',
       'mode',
       'gatewayPort',
       'syncIntervalMinutes',
@@ -95,6 +96,9 @@ export function registerIpc(deps: IpcDeps): void {
       }
     }
     const after = settings.update(clean);
+    if (before.transientCooldownEnabled !== after.transientCooldownEnabled ||
+        before.networkCooldownSeconds !== after.networkCooldownSeconds ||
+        before.serverCooldownSeconds !== after.serverCooldownSeconds) gateway.applyConfig();
 
     const needsRestart =
       after.gatewayPort !== before.gatewayPort || after.gatewayToken !== before.gatewayToken;

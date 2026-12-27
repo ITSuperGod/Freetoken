@@ -4,6 +4,10 @@ import type { AppDatabase } from './db';
 
 const SETTINGS_KEY = 'app';
 
+function cooldownSeconds(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 300 ? value : fallback;
+}
+
 export function generateGatewayToken(): string {
   return `ft-local-${crypto.randomBytes(18).toString('hex')}`;
 }
@@ -12,6 +16,9 @@ export function defaultSettings(): AppSettings {
   return {
     gatewayToken: generateGatewayToken(),
     mode: 'normal',
+    transientCooldownEnabled: true,
+    networkCooldownSeconds: 5,
+    serverCooldownSeconds: 30,
     gatewayPort: 18610,
     syncIntervalMinutes: 15,
     autoStartGateway: true,
@@ -37,6 +44,9 @@ export class SettingsService {
     }
     const base = defaultSettings();
     const merged: AppSettings = {
+      transientCooldownEnabled: parsed.transientCooldownEnabled !== false,
+      networkCooldownSeconds: cooldownSeconds(parsed.networkCooldownSeconds, base.networkCooldownSeconds),
+      serverCooldownSeconds: cooldownSeconds(parsed.serverCooldownSeconds, base.serverCooldownSeconds),
       gatewayToken: typeof parsed.gatewayToken === 'string' ? parsed.gatewayToken : base.gatewayToken,
       mode: parsed.mode === 'free' || parsed.mode === 'normal' ? parsed.mode : base.mode,
       gatewayPort: Number.isFinite(Number(parsed.gatewayPort)) ? Number(parsed.gatewayPort) : base.gatewayPort,
@@ -59,6 +69,9 @@ export class SettingsService {
   update(patch: Partial<AppSettings>): AppSettings {
     const current = this.get();
     const next: AppSettings = {
+      transientCooldownEnabled: (patch.transientCooldownEnabled ?? current.transientCooldownEnabled) !== false,
+      networkCooldownSeconds: cooldownSeconds(patch.networkCooldownSeconds, current.networkCooldownSeconds),
+      serverCooldownSeconds: cooldownSeconds(patch.serverCooldownSeconds, current.serverCooldownSeconds),
       gatewayToken: patch.gatewayToken ?? current.gatewayToken,
       mode: patch.mode ?? current.mode,
       gatewayPort: patch.gatewayPort ?? current.gatewayPort,

@@ -148,7 +148,14 @@ export class GatewayManager {
 
   private buildConfig(): GatewayConfigSnapshot {
     const settings = this.opts.settings.get();
-    return this.opts.providers.gatewaySnapshot(settings.mode);
+    return {
+      ...this.opts.providers.gatewaySnapshot(settings.mode),
+      transientCooldown: {
+        enabled: settings.transientCooldownEnabled,
+        networkSeconds: settings.networkCooldownSeconds,
+        serverSeconds: settings.serverCooldownSeconds,
+      },
+    };
   }
 
   start(): void {

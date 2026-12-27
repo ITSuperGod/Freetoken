@@ -1,9 +1,12 @@
 import { estimateTextTokens, type ProviderConfig } from '@freetoken/core';
+import type { GatewayConfigSnapshot } from './runtime';
+
+type CooldownPolicy = () => GatewayConfigSnapshot['transientCooldown'];
 
 const windowMs = 60_000;
 const queueTimeout = 65_000;
 type Entry = { start: number; end?: number; tokens: number };
-type Waiter = { tokens: number; deadline: number; resolve: (result: Admission) => void; detach: () => void };
+type Waiter = { tokens: number; probe: boolean; deadline: number; resolve: (result: Admission) => void; detach: () => void };
 type Admission = { ok: true; finish: (status: number, tokens?: number, retryMs?: number | null) => void }
   | { ok: false; status: number; message: string; retry?: number };
 
@@ -20,6 +23,7 @@ class Bucket {
   entries: Entry[] = [];
   queue: Waiter[] = [];
   failures = 0;
+  failureUntil = 0;
   until = 0;
   reason = '';
   concurrency = 2;
@@ -27,15 +31,16 @@ class Bucket {
   tpmLimit?: number;
   timer?: ReturnType<typeof setTimeout>;
 
-  constructor(private now: () => number) {}
+  constructor(private now: () => number, private policy: CooldownPolicy) {}
 
   configure(providers: ProviderConfig[]) {
+    if (this.policy()?.enabled === false) this.failureUntil = this.failures = 0;
     this.concurrency = minimum(providers.map(p => p.limits?.concurrency ?? 2)) ?? 2;
     this.rpmLimit = minimum(providers.map(p => p.limits?.rpm));
     this.tpmLimit = minimum(providers.map(p => p.limits?.tpm));
   }
 
-  stats(tokens = 0) {
+  stats(tokens = 0, probe = false) {
     const now = this.now();
     this.entries = this.entries.filter(e => e.end === undefined || e.end > now - windowMs);
     const recent = this.entries.filter(e => e.start > now - windowMs);
@@ -43,6 +48,8 @@ class Bucket {
     const tpm = this.entries.reduce((sum, e) => sum + e.tokens, 0);
     const rpm = recent.length;
     let wait = this.until > now && Number.isFinite(this.until) ? this.until - now : 0;
+    const paused = !probe && this.failureUntil > now;
+    if (paused) wait = Math.max(wait, this.failureUntil - now);
     if (this.rpmLimit && rpm >= this.rpmLimit) wait = Math.max(wait, recent[rpm - this.rpmLimit]!.start + windowMs - now);
     if (this.tpmLimit && tpm + tokens > this.tpmLimit) {
       let excess = tpm + tokens - this.tpmLimit;
@@ -54,7 +61,7 @@ class Bucket {
       if (excess > 0) wait = Math.max(wait, windowMs);
     }
     return { active, queued: this.queue.length, rpm, tpm, concurrency: this.concurrency, rpmLimit: this.rpmLimit,
-      tpmLimit: this.tpmLimit, waitSeconds: Math.ceil(wait / 1000), reason: this.until > now ? this.reason : '' };
+      tpmLimit: this.tpmLimit, waitSeconds: Math.ceil(wait / 1000), reason: this.until > now ? this.reason : paused ? '连续失败，暂停调用' : '' };
   }
 
   admit(tokens: number, signal?: AbortSignal, probe = false): Promise<Admission> {
@@ -66,7 +73,7 @@ class Bucket {
         resolve({ ok: false, status: 499, message: '客户端已断开' });
         this.pump();
       };
-      const waiter = { tokens, deadline: this.now() + (probe ? 0 : queueTimeout), resolve, detach: () => signal?.removeEventListener('abort', cancel) };
+      const waiter = { tokens, probe, deadline: this.now() + (probe ? 0 : queueTimeout), resolve, detach: () => signal?.removeEventListener('abort', cancel) };
       signal?.addEventListener('abort', cancel, { once: true });
       this.queue.push(waiter);
       this.pump();
@@ -76,7 +83,7 @@ class Bucket {
   pump() {
     clearTimeout(this.timer);
     for (const w of [...this.queue]) {
-      const s = this.stats(w.tokens);
+      const s = this.stats(w.tokens, w.probe);
       const oversized = this.tpmLimit && w.tokens > this.tpmLimit;
       const busy = this.queue[0] !== w || s.active >= this.concurrency || s.waitSeconds > 0;
       if (!oversized && !s.reason && busy && w.deadline > this.now()) continue;
@@ -94,16 +101,24 @@ class Bucket {
         if (entry.end !== undefined) return;
         entry.end = this.now();
         entry.tokens = tokens ?? entry.tokens;
+        const policy = this.policy();
+        if (!w.probe && status !== 499) {
+          const networkError = status === 0;
+          this.failures = (networkError || status >= 500) && policy?.enabled !== false ? this.failures + 1 : 0;
+          if (this.failures >= 3 && !retryMs) {
+            this.failureUntil = entry.end + 1000 * (networkError ? policy?.networkSeconds ?? 5 : policy?.serverSeconds ?? 30);
+          }
+        }
         if (status === 401) {
           this.until = Infinity;
           this.reason = '401 凭据暂停，请检查密钥后重置';
-        } else if (status === 429 || retryMs || (status >= 500 && ++this.failures >= 3)) {
+        } else if (status === 429 || retryMs) {
           const until = entry.end + (retryMs || 30_000);
           if (until > this.until) {
             this.until = until;
-            this.reason = status === 429 ? '429 上游限流' : retryMs ? `HTTP ${status} 上游要求等待` : '连续失败，暂停调用';
+            this.reason = status === 429 ? '429 上游限流' : `HTTP ${status} 上游要求等待`;
           }
-        } else if (status < 400) this.failures = 0;
+        }
         this.pump();
       } });
     }
@@ -118,7 +133,7 @@ class Bucket {
 export class Protection {
   revision = 0;
   private buckets = new Map<string, Bucket>();
-  constructor(private providers: () => ProviderConfig[], private now: () => number) {}
+  constructor(private providers: () => ProviderConfig[], private now: () => number, private policy: CooldownPolicy = () => undefined) {}
 
   snapshot() {
     return [...this.buckets].flatMap(([key, b]) => {
@@ -144,13 +159,14 @@ export class Protection {
       if (provider && group(provider) !== key) continue;
       if (b.until === Infinity) b.until = 0;
       b.failures = 0;
+      b.failureUntil = 0;
     }
   }
 
   acquire(p: ProviderConfig, body: Record<string, unknown>, signal?: AbortSignal, probe = false): Promise<Admission> {
     if (p.limits?.plan === 'restricted') return Promise.resolve({ ok: false, status: 403, message: '限定用途套餐已禁止网关转发' });
     const key = group(p);
-    const b = this.buckets.get(key) ?? new Bucket(this.now);
+    const b = this.buckets.get(key) ?? new Bucket(this.now, this.policy);
     this.buckets.set(key, b);
     b.configure([p, ...this.providers().filter(x => x.enabled && group(x) === key)]);
     const output = Number(body.max_completion_tokens ?? body.max_tokens ?? 0);

@@ -18,6 +18,7 @@ import {
 } from '@freetoken/core';
 
 export interface GatewayConfigSnapshot {
+  transientCooldown?: { enabled: boolean; networkSeconds: number; serverSeconds: number };
   routeOrders?: Record<string, string[]>;
   providers: ProviderConfig[];
   customAliases: CustomAlias[];
@@ -257,7 +258,7 @@ export class GatewayRuntime {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.now = options.now ?? Date.now;
     this.maxAttempts = options.maxAttempts ?? 3;
-    this.protection = new Protection(() => this.getConfig().providers, this.now);
+    this.protection = new Protection(() => this.getConfig().providers, this.now, () => this.getConfig().transientCooldown);
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10 * 60_000;
     this.stateFlushIntervalMs = options.stateFlushIntervalMs ?? 400;
     this.engine =
@@ -265,6 +266,7 @@ export class GatewayRuntime {
       new RoutingEngine({
         now: this.now,
         stickyTtlMs: options.stickyTtlMs,
+        transientCooldown: () => this.getConfig().transientCooldown,
       });
   }
 
@@ -545,7 +547,7 @@ export class GatewayRuntime {
           signal: controller.signal,
         });
       } catch (err) {
-        slot.finish(meta.signal?.aborted ? 499 : 502);
+        slot.finish(meta.signal?.aborted ? 499 : 0);
         clearTimeout(timeout);
         meta.signal?.removeEventListener('abort', onClientAbort);
         const message = err instanceof Error ? err.message : String(err);
